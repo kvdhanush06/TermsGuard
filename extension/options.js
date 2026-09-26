@@ -1,53 +1,301 @@
-(function(){
-  const apiInput = document.getElementById('api-key');
-  const saveBtn = document.getElementById('save');
-  const clearBtn = document.getElementById('clear');
-  const status = document.getElementById('status');
+/**
+ * TermsGuard options page.
+ *
+ * Configures the AI provider chain (Feature I) and the privacy controls
+ * (Feature J). Every change is saved immediately; there is no save button,
+ * because an unsaved privacy setting is a privacy setting that is off.
+ */
 
-  const storageGet = (keys) => new Promise((resolve) => chrome.storage.local.get(keys, resolve));
-  const storageSet = (items) => new Promise((resolve) => chrome.storage.local.set(items, resolve));
-  const storageRemove = (keys) => new Promise((resolve) => chrome.storage.local.remove(keys, resolve));
+import { PROVIDER_CATALOG, isKnownProvider } from './providers/index.js';
+import { escapeHtml } from './core/util.js';
 
-  async function init(){
-    try{
-      const data = await storageGet('GROQ_API_KEY');
-      if (data && data.GROQ_API_KEY) {
-        apiInput.value = data.GROQ_API_KEY;
-        status.textContent = 'Key loaded from storage.';
-      } else {
-        status.textContent = 'No key set yet.';
-      }
-    }catch(err){
-      status.textContent = 'Error reading storage';
-      console.error(err);
+const THEME_KEY = 'prefs';
+
+const el = (id) => document.getElementById(id);
+
+const storageGet = (keys) => new Promise((resolve) => chrome.storage.local.get(keys, resolve));
+const storageSet = (items) => new Promise((resolve) => chrome.storage.local.set(items, resolve));
+
+function sendMessage(message) {
+  return new Promise((resolve) => {
+    try {
+      chrome.runtime.sendMessage(message, (response) => {
+        if (chrome.runtime.lastError) {
+          resolve({ ok: false, error: chrome.runtime.lastError.message });
+          return;
+        }
+        resolve(response ?? { ok: false, error: 'NO_RESPONSE' });
+      });
+    } catch (error) {
+      resolve({ ok: false, error: String(error?.message ?? error) });
     }
+  });
+}
+
+let settings = null;
+/** API keys live only in this variable, never in the rendered HTML. */
+let apiKeys = {};
+
+function setStatus(message, kind = '') {
+  const node = el('status');
+  node.textContent = message;
+  node.className = `status ${kind}`.trim();
+}
+
+async function loadSettings() {
+  const response = await sendMessage({ action: 'getSettings' });
+  if (!response?.ok) {
+    // Fall back to direct storage when the worker is unavailable.
+    const stored = await storageGet('settings');
+    settings = { ...stored.settings };
+    apiKeys = { ...(settings.apiKeys ?? {}) };
+    return;
+  }
+  settings = response.settings;
+  // The background worker redacts keys; the real values stay here untouched.
+  for (const entry of PROVIDER_CATALOG) {
+    if (settings.apiKeys?.[entry.id]) apiKeys[entry.id] = settings.apiKeys[entry.id];
+  }
+}
+
+async function persist(patch) {
+  const response = await sendMessage({ action: 'saveSettings', settings: { ...settings, ...patch } });
+  if (response?.ok) {
+    settings = response.settings;
+    return true;
+  }
+  settings = { ...settings, ...patch };
+  await storageSet({ settings });
+  return false;
+}
+
+/** Providers in the user's chosen order, followed by any not yet added. */
+function orderedProviders() {
+  const order = (settings.providerOrder ?? []).filter(isKnownProvider);
+  for (const entry of PROVIDER_CATALOG) {
+    if (!order.includes(entry.id)) order.push(entry.id);
+  }
+  return order;
+}
+
+function renderProviders() {
+  const list = el('provider-list');
+  list.innerHTML = '';
+
+  orderedProviders().forEach((id, index, all) => {
+    const meta = PROVIDER_CATALOG.find((entry) => entry.id === id);
+    if (!meta) return;
+
+    const item = document.createElement('li');
+    item.className = 'provider';
+    item.draggable = true;
+    item.dataset.id = id;
+    item.innerHTML = `
+      <div class="provider-head">
+        <span class="provider-name">${escapeHtml(meta.label)}</span>
+        <span class="badge ${meta.hosted ? 'hosted' : 'local'}">${meta.hosted ? 'Sends data' : 'On device'}</span>
+        <span class="provider-actions">
+          <button type="button" data-act="up"   aria-label="Move ${escapeHtml(meta.label)} up"   ${index === 0 ? 'disabled' : ''}>&#9650;</button>
+          <button type="button" data-act="down" aria-label="Move ${escapeHtml(meta.label)} down" ${index === all.length - 1 ? 'disabled' : ''}>&#9660;</button>
+        </span>
+      </div>
+      <div class="provider-body">
+        <p class="hint">${escapeHtml(meta.help)}</p>
+        ${meta.requiresKey ? `
+          <div class="provider-row">
+            <input type="password" id="key-${escapeHtml(meta.id)}" autocomplete="off"
+                   spellcheck="false" placeholder="${escapeHtml(meta.keyHint || 'API key')}"
+                   aria-label="${escapeHtml(meta.label)} API key">
+            <button type="button" data-act="clear">Remove</button>
+          </div>` : ''}
+        <div class="provider-row">
+          <input type="text" id="model-${escapeHtml(meta.id)}" autocomplete="off"
+                 placeholder="Model (optional)" aria-label="${escapeHtml(meta.label)} model"
+                 value="${escapeHtml(settings.models?.[meta.id] ?? '')}">
+        </div>
+      </div>`;
+
+    list.appendChild(item);
+  });
+
+  syncKeyInputs();
+}
+
+/** Restores the in-memory keys into the password fields. */
+function syncKeyInputs() {
+  for (const entry of PROVIDER_CATALOG) {
+    if (!entry.requiresKey) continue;
+    const input = el(`key-${entry.id}`);
+    if (input) input.value = apiKeys[entry.id] ?? '';
+  }
+}
+
+function moveProvider(id, delta) {
+  const order = orderedProviders();
+  const index = order.indexOf(id);
+  const next = index + delta;
+  if (index === -1 || next < 0 || next >= order.length) return;
+  [order[index], order[next]] = [order[next], order[index]];
+  settings.providerOrder = order;
+  renderProviders();
+  void persist({ providerOrder: order });
+  setStatus('Provider order saved.', 'ok');
+
+async function refreshFootprint() {
+  const response = await sendMessage({ action: 'getStorageFootprint' });
+  if (!response?.ok) {
+    el('footprint').textContent = 'Stored data: unavailable.';
+    return;
+  }
+  const kb = (response.bytes / 1024).toFixed(1);
+  const docs = response.documents ?? 0;
+  el('footprint').textContent =
+    `Stored locally: ${docs} document${docs === 1 ? '' : 's'}, about ${kb} KB across ${response.keys} key${response.keys === 1 ? '' : 's'}. `
+    + 'Nothing is sent to a TermsGuard server, because there is no TermsGuard server.';
+}
+
+function applyTheme(dark) {
+  document.body.classList.toggle('dark', dark);
+  el('theme-toggle').innerHTML = dark ? '&#9788;' : '&#9789;';
+}
+
+async function init() {
+  const stored = await storageGet(THEME_KEY);
+  const prefersDark = globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
+  const dark = typeof stored.prefs?.darkMode === 'boolean' ? stored.prefs.darkMode : prefersDark;
+  applyTheme(dark);
+
+  await loadSettings();
+  renderProviders();
+
+  el('local-only').checked = Boolean(settings.localOnly);
+  el('retention').value = String(settings.retentionDays ?? 90);
+  el('highlight-page').checked = settings.highlightPage !== false;
+  el('notify-on-change').checked = settings.notifyOnChange !== false;
+  el('notify-on-high').checked = settings.notifyOnHighRisk !== false;
+
+  el('version-line').textContent =
+    `TermsGuard ${chrome.runtime.getManifest().version} - all analysis is stored in this browser only.`;
+
+  await refreshFootprint();
+
+  // --- Provider list interactions ---
+  el('provider-list').addEventListener('click', (event) => {
+    const button = event.target.closest('button[data-act]');
+    if (!button) return;
+    const id = button.closest('.provider').dataset.id;
+
+    if (button.dataset.act === 'up') moveProvider(id, -1);
+    else if (button.dataset.act === 'down') moveProvider(id, 1);
+    else if (button.dataset.act === 'clear') {
+      delete apiKeys[id];
+      const input = el(`key-${id}`);
+      if (input) input.value = '';
+      void persist({ apiKeys: { ...apiKeys } });
+      setStatus('API key removed.', 'ok');
+    }
+  });
+
+  // Keys and models are written on blur so a partial value is never stored.
+  el('provider-list').addEventListener('blur', (event) => {
+    const target = event.target;
+    if (!(target instanceof HTMLInputElement)) return;
+    const id = target.closest('.provider')?.dataset.id;
+    if (!id) return;
+
+    if (target.id === `key-${id}`) {
+      const value = target.value.trim();
+      if (value && value !== '********') {
+        apiKeys[id] = value;
+        void persist({ apiKeys: { ...apiKeys } });
+        setStatus('API key saved locally.', 'ok');
+      } else if (!value) {
+        delete apiKeys[id];
+        void persist({ apiKeys: { ...apiKeys } });
+      }
+    } else if (target.id === `model-${id}`) {
+      const value = target.value.trim();
+      const models = { ...(settings.models ?? {}) };
+      if (value) models[id] = value;
+      else delete models[id];
+      void persist({ models });
+    }
+  }, true);
+
+  // Drag and drop reordering.
+  el('provider-list').addEventListener('dragstart', (event) => {
+    const item = event.target.closest('.provider');
+    if (!item) return;
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', item.dataset.id);
+    item.classList.add('is-dragging');
+  });
+
+  el('provider-list').addEventListener('dragover', (event) => event.preventDefault());
+
+  el('provider-list').addEventListener('drop', (event) => {
+    event.preventDefault();
+    const dragged = event.dataTransfer.getData('text/plain');
+    const targetItem = event.target.closest('.provider');
+    if (!dragged || !targetItem || targetItem.dataset.id === dragged) return;
+
+    const order = orderedProviders().filter((id) => id !== dragged);
+    const at = order.indexOf(targetItem.dataset.id);
+    order.splice(at, 0, dragged);
+    settings.providerOrder = order;
+    renderProviders();
+    void persist({ providerOrder: order });
+    setStatus('Provider order saved.', 'ok');
+  });
+
+  el('provider-list').addEventListener('dragend', (event) => {
+    event.target.closest('.provider')?.classList.remove('is-dragging');
+  });
+
+  // --- Privacy controls ---
+  el('local-only').addEventListener('change', async (event) => {
+    await persist({ localOnly: event.target.checked });
+    setStatus(event.target.checked
+      ? 'Local only mode on. Documents will not be sent to any provider.'
+      : 'Local only mode off.', 'ok');
+  });
+
+  el('retention').addEventListener('change', async (event) => {
+    await persist({ retentionDays: Number(event.target.value) });
+    setStatus('Retention period saved.', 'ok');
+  });
+
+  for (const [id, key] of [
+    ['highlight-page', 'highlightPage'],
+    ['notify-on-change', 'notifyOnChange'],
+    ['notify-on-high', 'notifyOnHighRisk'],
+  ]) {
+    el(id).addEventListener('change', async (event) => {
+      await persist({ [key]: event.target.checked });
+    });
   }
 
-  saveBtn.addEventListener('click', async () => {
-    const val = apiInput.value.trim();
-    if (!val) {
-      status.textContent = 'Please enter a valid API key.';
-      return;
-    }
-    try{
-      await storageSet({ GROQ_API_KEY: val });
-      status.textContent = 'Saved successfully.';
-    }catch(err){
-      console.error(err);
-      status.textContent = 'Failed to save key.';
-    }
-  });
-
-  clearBtn.addEventListener('click', async () => {
-    try{
-      await storageRemove('GROQ_API_KEY');
-      apiInput.value = '';
-      status.textContent = 'Key removed.';
-    }catch(err){
-      console.error(err);
-      status.textContent = 'Failed to remove key.';
+  // --- Deletion ---
+  el('delete-all').addEventListener('click', async () => {
+    if (!globalThis.confirm('Delete all TermsGuard data stored in this browser? This cannot be undone.')) return;
+    const response = await sendMessage({ action: 'deleteAllData' });
+    if (response?.ok) {
+      apiKeys = {};
+      setStatus('All TermsGuard data deleted.', 'ok');
+      await refreshFootprint();
+      renderProviders();
+    } else {
+      setStatus('Could not delete data. Try reloading the extension.', 'error');
     }
   });
 
-  document.addEventListener('DOMContentLoaded', init);
-})();
+  el('theme-toggle').addEventListener('click', async () => {
+    const dark = !document.body.classList.contains('dark');
+    applyTheme(dark);
+    await storageSet({ [THEME_KEY]: { darkMode: dark } });
+  });
+}
+
+void init();
+
+}
