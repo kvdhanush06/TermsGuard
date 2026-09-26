@@ -10,46 +10,14 @@
  */
 
 import { highlightEvidence, clearHighlights } from './content/highlight.js';
+import { evaluateDocument, extractText } from './content/extract.js';
+
+export { evaluateDocument, extractText, looksLikeLegalDocument } from './content/extract.js';
 
 const MAX_EXTRACTED_CHARS = 60000;
 const STYLE_ID = 'termsguard-highlight-style';
 const BANNER_ID = 'termsguard-banner';
 
-/** Elements that never contain policy prose. */
-const NOISE_SELECTOR = 'script, style, noscript, iframe, nav, footer, header, form, button, svg, [aria-hidden="true"]';
-
-/**
- * Terms a legal document must contain before we spend a request on it.
- * Specific on purpose: a false positive costs a paid API call.
- */
-const LEGAL_SIGNALS = [
-  /\bprivacy polic(?:y|ies)\b/i,
-  /\bterms (?:of|and) (?:service|use)\b/i,
-  /\bcookie polic(?:y|notice)\b/i,
-  /\bend[- ]user license agreement\b|\bEULA\b/i,
-  /\bmaster (?:services? )?agreement\b/i,
-  /\buser agreement\b/i,
-  /\bdata (?:processing|protection) (?:policy|notice)\b/i,
-  /\bsub[- ]?processor list\b/i,
-  /\brefund(?:s)? polic(?:y|ies)\b/i,
-];
-
-export function looksLikeLegalDocument(text, url) {
-  // A strong signal in the URL is enough on its own.
-  if (/\/(privacy|terms|tos|legal|cookie|eula|policy|agreement)\b/i.test(String(url ?? ''))) return true;
-  const haystack = `${url ?? ''} ${String(text ?? '').slice(0, 4000)}`;
-  return LEGAL_SIGNALS.some((pattern) => pattern.test(haystack));
-}
-
-/** Extracts readable text, preferring the main content region. */
-export function extractText(root = document) {
-  const source = root.querySelector('main, article, [role="main"]') || root.body;
-  if (!source) return '';
-
-  const clone = source.cloneNode(true);
-  for (const node of clone.querySelectorAll(NOISE_SELECTOR)) node.remove();
-  return (clone.textContent || clone.innerText || '').replace(/\s+/g, ' ').trim();
-}
 
 export function sendMessage(message) {
   return new Promise((resolve) => {
@@ -162,7 +130,6 @@ export function removeAnnotations() {
   if (root) clearHighlights(root);
   document.getElementById(BANNER_ID)?.remove();
 }
-
 /**
  * Runs the pipeline for the current page.
  *
@@ -170,11 +137,10 @@ export function removeAnnotations() {
  * changed, the background worker reports `unchanged` and we only re-annotate.
  */
 async function analyzeCurrentPage({ force = false } = {}) {
-  if (!['http:', 'https:'].includes(window.location.protocol)) return null;
-
   const url = window.location.href;
-  const text = extractText();
-  if (!text || !looksLikeLegalDocument(text, url)) return null;
+  const text = extractText(document);
+  const verdict = evaluateDocument(text, url);
+  if (!verdict.ok) return { ok: false, skipped: verdict.reason };
 
   const result = await sendMessage({
     action: 'analyze',
