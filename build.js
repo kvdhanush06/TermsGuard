@@ -1,9 +1,37 @@
+/**
+ * TermsGuard build script.
+ *
+ * Feature K: produces per-browser bundles from one shared source tree.
+ *
+ *   node build.js              # build every target
+ *   node build.js chrome       # build only chrome/edge/brave
+ *   node build.js firefox
+ *
+ * Chromium (Chrome, Edge, Brave) and Gecko (Firefox) differ in how the
+ * background script is declared and in a handful of manifest keys, so each
+ * target gets a small manifest patch rather than a duplicated codebase.
+ *
+ * The build also enforces release safety checks: no server-side API key may
+ * ever be embedded in a distributed bundle.
+ */
+
 const fs = require('fs');
 const path = require('path');
 const AdmZip = require('adm-zip');
 
-const srcDir = path.join(__dirname, 'extension');
-const distDir = path.join(__dirname, 'dist');
+const ROOT = __dirname;
+const SRC_DIR = path.join(ROOT, 'extension');
+
+/** Files that exist only for Node tooling and must not ship. */
+const EXCLUDED_FROM_BUILD = new Set(['package.json']);
+
+/** Forbidden patterns in a distributed bundle (Feature J / security gate). */
+const FORBIDDEN_PATTERNS = [
+  /process\.env\.GROQ_API_KEY/,
+  /process\.env\.[A-Z_]*API_KEY/,
+  /sk-[A-Za-z0-9]{20,}/,
+  /gsk_[A-Za-z0-9]{20,}/,
+];
 
 function copyRecursiveSync(src, dest) {
   const stats = fs.statSync(src);
@@ -11,39 +39,105 @@ function copyRecursiveSync(src, dest) {
     fs.copyFileSync(src, dest);
     return;
   }
-
   if (!fs.existsSync(dest)) fs.mkdirSync(dest, { recursive: true });
-  for (const childItemName of fs.readdirSync(src)) {
-    copyRecursiveSync(path.join(src, childItemName), path.join(dest, childItemName));
+  for (const name of fs.readdirSync(src)) {
+    if (EXCLUDED_FROM_BUILD.has(name)) continue;
+    copyRecursiveSync(path.join(src, name), path.join(dest, name));
   }
 }
 
-if (fs.existsSync(distDir)) {
-  fs.rmSync(distDir, { recursive: true, force: true });
+function listFiles(dir, base = dir) {
+  const out = [];
+  for (const name of fs.readdirSync(dir)) {
+    const full = path.join(dir, name);
+    if (fs.statSync(full).isDirectory()) out.push(...listFiles(full, base));
+    else out.push(path.relative(base, full));
+  }
+  return out;
 }
-fs.mkdirSync(distDir, { recursive: true });
 
-// Copy the extension exactly as authored. Server-side API keys must never be
-// embedded into JavaScript distributed to end users.
-copyRecursiveSync(srcDir, distDir);
+/** Applies the manifest differences each engine needs. */
+function patchManifest(manifest, target) {
+  const out = { ...manifest };
 
-const manifestPath = path.join(distDir, 'manifest.json');
-let version = '0.0.0';
-if (fs.existsSync(manifestPath)) {
-  try {
-    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-    version = manifest.version || version;
-  } catch (error) {
-    console.warn('Could not read manifest.json to determine version; using 0.0.0.');
+  if (target === 'firefox') {
+    // Firefox MV3 uses an event page, not a service worker, and rejects
+    // service_worker. `type: module` is supported from 115.
+    out.background = { scripts: ['background.js'], type: 'module' };
+    delete out.minimum_chrome_version;
+    out.browser_specific_settings = {
+      ...(out.browser_specific_settings ?? {}),
+      gecko: {
+        id: 'termsguard@allkvd.dev',
+        strict_min_version: '115.0',
+      },
+    };
+  } else {
+    // Chromium does not use browser_specific_settings; drop it to avoid a
+    // manifest warning in the Chrome Web Store review.
+    delete out.browser_specific_settings;
+  }
+
+  return out;
+}
+
+/** Fails the build if a secret made it into the bundle. */
+function assertNoSecrets(distDir, target) {
+  for (const relative of listFiles(distDir)) {
+    if (!/\.(js|html|json|css)$/.test(relative)) continue;
+    const contents = fs.readFileSync(path.join(distDir, relative), 'utf8');
+    for (const pattern of FORBIDDEN_PATTERNS) {
+      if (pattern.test(contents)) {
+        throw new Error(
+          `Refusing to publish ${target} bundle: ${relative} matches a forbidden secret pattern (${pattern}).`,
+        );
+      }
+    }
   }
 }
 
-const zipName = `termsguard-extension-v${version}.zip`;
-const zipPath = path.join(__dirname, zipName);
-if (fs.existsSync(zipPath)) fs.unlinkSync(zipPath);
+function buildTarget(target) {
+  const distDir = path.join(ROOT, `dist-${target}`);
+  if (fs.existsSync(distDir)) fs.rmSync(distDir, { recursive: true, force: true });
+  fs.mkdirSync(distDir, { recursive: true });
 
-const zip = new AdmZip();
-zip.addLocalFolder(distDir, '');
-zip.writeZip(zipPath);
+  copyRecursiveSync(SRC_DIR, distDir);
 
-console.log(`Build completed successfully! Created ${zipName}`);
+  const manifestPath = path.join(distDir, 'manifest.json');
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  const patched = patchManifest(manifest, target);
+  fs.writeFileSync(manifestPath, `${JSON.stringify(patched, null, 2)}\n`);
+
+  assertNoSecrets(distDir, target);
+
+  const version = patched.version || '0.0.0';
+  const zipName = `termsguard-${target}-v${version}.zip`;
+  const zipPath = path.join(ROOT, zipName);
+  if (fs.existsSync(zipPath)) fs.unlinkSync(zipPath);
+
+  const zip = new AdmZip();
+  zip.addLocalFolder(distDir, '');
+  zip.writeZip(zipPath);
+
+  console.log(`  ${target.padEnd(8)} -> dist-${target}/ and ${zipName}`);
+  return { target, version, zipName, files: listFiles(distDir).length };
+}
+
+const TARGETS = {
+  chrome: 'Chromium (Chrome, Edge, Brave)',
+  firefox: 'Gecko (Firefox)',
+};
+
+const requested = process.argv.slice(2).filter((arg) => !arg.startsWith('-'));
+const targets = requested.length > 0 ? requested : Object.keys(TARGETS);
+
+for (const target of targets) {
+  if (!Object.hasOwn(TARGETS, target)) {
+    console.error(`Unknown target "${target}". Available: ${Object.keys(TARGETS).join(', ')}`);
+    process.exit(1);
+  }
+}
+
+console.log(`Building TermsGuard for: ${targets.map((t) => TARGETS[t]).join(', ')}`);
+const results = targets.map(buildTarget);
+console.log(`\nBuild completed. ${results.length} bundle(s) created.`);

@@ -1,43 +1,75 @@
 {
     "manifest_version": 3,
-    "name": "TermsGuard - AI-Powered Legal Document Summarizer",
-    "version": "1.0.0",
-    "description": "Instantly analyzes and summarizes terms of service, privacy policies, and user agreements with AI-powered insights.",
+    "name": "TermsGuard - Privacy & Terms Intelligence",
+    "version": "2.0.0",
+    "description": "Understands privacy policies, terms of service and cookies: plain-English clause breakdowns, risk levels, category analysis, change tracking and side-by-side comparison.",
+    "minimum_chrome_version": "111",
+
     "permissions": [
-        "activeTab",
         "storage",
-        "scripting",
-        "notifications"
+        "notifications",
+        "activeTab",
+        "scripting"
     ],
+
+    "host_permissions": [
+        "http://*/*",
+        "https://*/*"
+    ],
+
     "background": {
-        "service_worker": "background.js"
+        "service_worker": "background.js",
+        "type": "module"
     },
+
+    "action": {
+        "default_popup": "popup.html",
+        "default_title": "TermsGuard"
+    },
+
     "options_ui": {
         "page": "options.html",
-        "open_in_tab": false
+        "open_in_tab": true
     },
+
     "content_scripts": [
         {
             "matches": [
-                "*://*/*terms*",
                 "*://*/*privacy*",
+                "*://*/*terms*",
                 "*://*/*policy*",
                 "*://*/*eula*",
                 "*://*/*license*",
                 "*://*/*agreement*",
                 "*://*/*tos*",
-                "*://*/*user-agreement*",
+                "*://*/*legal*",
+                "*://*/*cookie*",
                 "*://*/*conditions*",
-                "*://*/*legal*"
+                "*://*/*user-agreement*"
             ],
-            "js": [
-                "content.js"
-            ],
-            "run_at": "document_end"
+            "js": ["content.js"],
+            "run_at": "document_idle",
+            "all_frames": false
         }
     ],
-    "action": {
-        "default_popup": "popup.html",
-        "default_title": "TermsGuard"
+
+    "icons": {
+        "16": "icons/icon-16.png",
+        "48": "icons/icon-48.png",
+        "128": "icons/icon-128.png"
+    },
+
+    "web_accessible_resources": [
+        {
+            "resources": ["report.html", "report.js", "trust.html", "trust.js"],
+            "matches": ["http://*/*", "https://*/*"]
+        }
+    ],
+
+    "browser_specific_settings": {
+        "gecko": {
+            "id": "termsguard@allkvd.dev",
+            "strict_min_version": "115.0"
+        }
     }
 }
