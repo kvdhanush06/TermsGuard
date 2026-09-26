@@ -1,0 +1,7 @@
+{
+  "name": "termsguard-extension",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Marks the extension source as ES modules for Node tooling. Not shipped to the browser; build.js excludes it from dist/."
+}
