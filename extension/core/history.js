@@ -1,0 +1,197 @@
+/**
+ * Feature D - Historical policy tracking.
+ *
+ * Keeps a per-URL timeline of every version TermsGuard has seen:
+ *
+ *   Policy version | Date | Hash | Changes
+ *
+ * Each entry stores the full analysis plus the diff against the version
+ * immediately before it, so the UI can answer "what changed?" without
+ * recomputing anything. Entries are pruned to a bounded retention window.
+ */
+
+import { migrateLegacyAnalysis } from './schema.js';
+import { diffAnalyses } from './diff.js';
+
+export const STORAGE_KEY = 'policyHistory';
+export const MAX_VERSIONS_PER_URL = 25;
+export const MAX_TRACKED_URLS = 200;
+
+/**
+ * Canonical key for a document. Query strings and fragments are stripped
+ * because the same policy is often served at several URLs, and tracking each
+ * separately would fragment the history and defeat change detection.
+ */
+export function historyKey(url) {
+  try {
+    const parsed = new URL(url);
+    parsed.hash = '';
+    parsed.search = '';
+    const path = parsed.pathname.replace(/\/+$/, '');
+    return `${parsed.origin}${path}`;
+  } catch {
+    return String(url ?? '').split('#')[0].split('?')[0];
+  }
+}
+
+function sortVersions(versions) {
+  return [...versions].sort((a, b) => (b.capturedAt ?? 0) - (a.capturedAt ?? 0));
+}
+
+function safeHost(url) {
+  try {
+    return new URL(url).hostname.replace(/^www\./i, '').toLowerCase();
+  } catch {
+    return '';
+  }
+}
+
+/** Extracts the lightweight fields the timeline UI needs. */
+export function toTimelineEntry(entry) {
+  return {
+    capturedAt: entry.capturedAt,
+    analyzedAt: entry.analysis?.meta?.analyzedAt ?? entry.capturedAt,
+    version: entry.analysis?.meta?.version ?? null,
+    effectiveDate: entry.analysis?.meta?.effectiveDate ?? null,
+    hash: entry.analysis?.meta?.contentHash ?? '',
+    risk: entry.analysis?.risk?.level ?? 'Medium',
+    riskScore: entry.analysis?.risk?.score ?? null,
+    docType: entry.analysis?.meta?.docType ?? 'other',
+    provider: entry.analysis?.meta?.provider ?? 'unknown',
+    engine: entry.analysis?.meta?.engine ?? 'ai',
+    changeCount: entry.changeCount ?? 0,
+    changeCounts: entry.changeCounts ?? { significant: 0, moderate: 0, minor: 0 },
+    isFirst: Boolean(entry.isFirst),
+  };
+}
+
+/**
+ * Records a new observation of a document and returns the stored entry
+ * together with the diff against the previously stored version.
+ *
+ * @param {object} store mutable history store (plain object, see storage.js)
+ * @param {object} analysis normalized v2 analysis
+ * @param {number} [now]
+ */
+export function recordVersion(store, analysis, now = Date.now()) {
+  const key = historyKey(analysis?.meta?.url);
+  if (!key || !analysis) return { entry: null, diff: null, isNew: true };
+
+  const record = store[key] && Array.isArray(store[key].versions) ? store[key] : { versions: [] };
+  record.versions = sortVersions(record.versions);
+  const previous = record.versions[0] ?? null;
+  const hash = analysis.meta?.contentHash ?? '';
+
+  // Same fingerprint already stored: nothing new to record.
+  if (previous && previous.hash === hash) {
+    return {
+      entry: previous,
+      diff: diffAnalyses(previous.analysis, analysis),
+      isNew: false,
+      unchanged: true,
+    };
+  }
+
+  const diff = previous ? diffAnalyses(previous.analysis, analysis) : null;
+
+  const entry = {
+    capturedAt: now,
+    hash,
+    url: analysis.meta?.url ?? key,
+    title: analysis.meta?.title ?? '',
+    version: analysis.meta?.version ?? null,
+    effectiveDate: analysis.meta?.effectiveDate ?? null,
+    analysis,
+    changeCount: diff?.totalChanges ?? 0,
+    changeCounts: diff?.counts ?? { significant: 0, moderate: 0, minor: 0 },
+    isFirst: !previous,
+  };
+
+  record.versions.unshift(entry);
+  record.url = analysis.meta?.url ?? key;
+  record.title = analysis.meta?.title ?? '';
+  if (record.versions.length > MAX_VERSIONS_PER_URL) {
+    record.versions.length = MAX_VERSIONS_PER_URL;
+  }
+
+  store[key] = record;
+  return { entry, diff, isNew: !previous, unchanged: false };
+}
+
+/** All stored versions for a URL, newest first. */
+export function getVersions(store, url) {
+  const record = store?.[historyKey(url)];
+  if (!record || !Array.isArray(record.versions)) return [];
+  return sortVersions(record.versions);
+}
+
+/** The most recent stored version for a URL, or null. */
+export function getLatestVersion(store, url) {
+  return getVersions(store, url)[0] ?? null;
+}
+
+/** Timeline rows for a URL: version, date, hash, change count. */
+export function getTimeline(store, url) {
+  return getVersions(store, url).map(toTimelineEntry);
+}
+
+/** Full diff between any two stored versions of the same URL. */
+export function diffVersions(store, url, olderHash, newerHash) {
+  const versions = getVersions(store, url);
+  const older = versions.find((entry) => entry.hash === olderHash);
+  const newer = versions.find((entry) => entry.hash === newerHash);
+  if (!older || !newer) return null;
+  return diffAnalyses(older.analysis, newer.analysis);
+}
+
+/** Every URL currently tracked, most recently seen first. */
+export function listTrackedUrls(store) {
+  return Object.entries(store ?? {})
+    .map(([key, record]) => ({
+      key,
+      url: record?.url ?? key,
+      title: record?.title ?? '',
+      host: safeHost(key),
+      versionCount: Array.isArray(record?.versions) ? record.versions.length : 0,
+      lastSeen: record?.versions?.[0]?.capturedAt ?? 0,
+    }))
+    .sort((a, b) => b.lastSeen - a.lastSeen);
+}
+
+/**
+ * Drops the least recently seen URLs once the store exceeds its cap, so local
+ * storage cannot grow without bound (Feature J).
+ */
+export function pruneStore(store, maxUrls = MAX_TRACKED_URLS) {
+  const keys = Object.keys(store ?? {});
+  if (keys.length <= maxUrls) return { store, pruned: 0 };
+  const ordered = keys
+    .map((key) => ({ key, lastSeen: store[key]?.versions?.[0]?.capturedAt ?? 0 }))
+    .sort((a, b) => b.lastSeen - a.lastSeen);
+  const keep = new Set(ordered.slice(0, maxUrls).map((item) => item.key));
+  const next = {};
+  for (const key of keys) if (keep.has(key)) next[key] = store[key];
+  return { store: next, pruned: keys.length - keep.size };
+}
+
+/**
+ * Repairs a store loaded from disk: migrates legacy analyses and drops any
+ * entry that cannot be normalized, so a corrupt record can never crash the UI.
+ */
+export function sanitizeStore(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const [key, record] of Object.entries(raw)) {
+    if (!record || typeof record !== 'object' || !Array.isArray(record.versions)) continue;
+    const versions = record.versions
+      .map((entry) => {
+        const analysis = migrateLegacyAnalysis(entry?.analysis, { url: entry?.url ?? key });
+        if (!analysis) return null;
+        return { ...entry, analysis, hash: analysis.meta?.contentHash ?? entry?.hash ?? '' };
+      })
+      .filter(Boolean);
+    if (versions.length === 0) continue;
+    out[key] = { ...record, versions: sortVersions(versions) };
+  }
+  return out;
+}

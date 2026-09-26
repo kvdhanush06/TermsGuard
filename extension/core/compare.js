@@ -1,0 +1,174 @@
+/**
+ * Feature H - Comparison mode.
+ *
+ * Compares two services (A vs B) across the dimensions that matter to a
+ * normal user:
+ *
+ *   data collection | retention | sharing | advertising | AI training | user rights
+ *
+ * Each dimension produces a verdict (a better / b better / similar) plus the
+ * underlying evidence, so the UI never has to infer a winner from raw numbers.
+ */
+
+import { CATEGORY_GROUPS, categoryLabel } from './taxonomy.js';
+import { DOC_TYPE_LABELS } from './hash.js';
+import { hostOf } from './util.js';
+
+const SEVERITY_WEIGHT = { Low: 1, Medium: 2, High: 3 };
+
+const idsOf = (groupId) => CATEGORY_GROUPS.find((g) => g.id === groupId).items.map((i) => i.id);
+
+/** The six headline comparison dimensions required by the product spec. */
+export const COMPARE_DIMENSIONS = Object.freeze([
+  { id: 'data_collection', label: 'Data Collection', categoryIds: idsOf('data_collection') },
+  { id: 'retention', label: 'Retention', categoryIds: ['retention_duration', 'deletion_conditions'] },
+  { id: 'sharing', label: 'Data Sharing', categoryIds: idsOf('data_sharing') },
+  { id: 'advertising', label: 'Advertising', categoryIds: ['advertising', 'personalization', 'analytics', 'profiling'] },
+  { id: 'ai_training', label: 'AI Training', categoryIds: ['ai_training'] },
+  { id: 'user_rights', label: 'User Rights', categoryIds: idsOf('user_rights') },
+]);
+
+/** User rights are inverted: offering more is better. */
+const INVERTED = new Set(['user_rights']);
+
+/** Normalizes an analysis, trust profile or {analysis} wrapper into a side. */
+export function analyzeSide(side) {
+  if (side?.analysis?.categories) return analyzeSide(side.analysis);
+
+  if (side?.categories) {
+    const present = Object.entries(side.categories)
+      .filter(([, b]) => b?.present)
+      .map(([id, b]) => ({
+        id,
+        label: categoryLabel(id),
+        severity: b.severity ?? 'Low',
+        detail: b.detail ?? '',
+      }));
+    // A bare analysis has no `host` field, so derive the label from meta.url.
+    const url = side.url ?? side.meta?.url ?? null;
+    return {
+      label: side.host || hostOf(url) || side.title || 'Unknown service',
+      url,
+      risk: side.overallRisk ?? side.risk?.level ?? null,
+      known: true,
+      present,
+      clauses: side.clauses ?? [],
+    };
+  }
+  return { label: 'Unknown service', url: null, risk: null, known: false, present: [], clauses: [] };
+}
+
+function dimensionFor(side, dimension) {
+  const isInverted = INVERTED.has(dimension.id);
+  const items = side.present.filter((item) => dimension.categoryIds.includes(item.id));
+  const ids = new Set(items.map((item) => item.id));
+  const worst = items.reduce((acc, item) => Math.max(acc, SEVERITY_WEIGHT[item.severity] ?? 1), 0);
+
+  return {
+    // A side with no data at all is "unknown", not "clean". `present` is false
+    // and coverage is 0, but the judge must not award it a win.
+    known: side.known !== false,
+    coverage: isInverted ? ids.size : items.length,
+    total: dimension.categoryIds.length,
+    items,
+    worstSeverity: isInverted ? 0 : worst,
+    present: isInverted ? dimension.categoryIds.map((id) => ids.has(id)) : items.length > 0,
+  };
+}
+
+function summarize(dim, dimension) {
+  const isInverted = INVERTED.has(dimension.id);
+  return {
+    coverage: dim.coverage,
+    total: dim.total,
+    present: dim.present,
+    worstSeverity: dim.worstSeverity,
+    labels: dim.items.map((item) => item.label),
+    summary: isInverted
+      ? `${dim.coverage} of ${dim.total} rights offered`
+      : (dim.coverage > 0 ? `${dim.coverage} practice${dim.coverage === 1 ? '' : 's'} found` : 'None found'),
+  };
+}
+
+/**
+ * Lower exposure wins, except for rights where more coverage wins.
+ * A tolerance of 1 prevents a single severity step from deciding a dimension.
+ */
+function judge(dimension, da, db) {
+  // If only one side has data, the dimension is undecidable.
+  if (!da.known || !db.known) return 'unknown';
+
+  if (INVERTED.has(dimension.id)) {
+    if (da.coverage > db.coverage) return 'a';
+    if (db.coverage > da.coverage) return 'b';
+    return 'similar';
+  }
+  const scoreA = da.coverage * 10 + da.worstSeverity;
+  const scoreB = db.coverage * 10 + db.worstSeverity;
+  if (Math.abs(scoreA - scoreB) <= 1) return 'similar';
+  return scoreA < scoreB ? 'a' : 'b';
+}
+
+/**
+ * Compares two services across the six dimensions.
+ *
+ * @param {object} sideA analysis, trust profile, or {analysis}
+ * @param {object} sideB same
+ */
+export function compareServices(sideA, sideB) {
+  const a = analyzeSide(sideA);
+  const b = analyzeSide(sideB);
+
+  const dimensions = COMPARE_DIMENSIONS.map((dimension) => {
+    const da = dimensionFor(a, dimension);
+    const db = dimensionFor(b, dimension);
+    return {
+      id: dimension.id,
+      label: dimension.label,
+      a: summarize(da, dimension),
+      b: summarize(db, dimension),
+      verdict: judge(dimension, da, db),
+    };
+  });
+
+  let aWins = 0;
+  let bWins = 0;
+  for (const dimension of dimensions) {
+    if (dimension.verdict === 'a') aWins += 1;
+    else if (dimension.verdict === 'b') bWins += 1;
+  }
+
+  return {
+    a: { label: a.label, url: a.url, risk: a.risk },
+    b: { label: b.label, url: b.url, risk: b.risk },
+    dimensions,
+    overall: aWins === bWins ? 'tie' : (aWins > bWins ? 'a' : 'b'),
+    score: { a: aWins, b: bWins, total: dimensions.length },
+  };
+}
+
+/** Plain-text export of a comparison, for the copy-summary action. */
+export function comparisonToText(comparison) {
+  const lines = [
+    `TermsGuard comparison: ${comparison.a.label} vs ${comparison.b.label}`,
+    '',
+  ];
+  for (const dimension of comparison.dimensions) {
+    const verdict = dimension.verdict === 'similar'
+      ? 'Similar'
+      : dimension.verdict === 'a' ? `${comparison.a.label} better` : `${comparison.b.label} better`;
+    lines.push(`${dimension.label}: ${dimension.a.summary} vs ${dimension.b.summary} — ${verdict}`);
+  }
+  const overall = comparison.overall === 'tie'
+    ? 'Overall: tie'
+    : `Overall: ${comparison.overall === 'a' ? comparison.a.label : comparison.b.label} is more privacy-friendly on these dimensions`;
+  lines.push('', overall);
+  return lines.join('\n');
+}
+
+/** A short comparison-ready descriptor for a stored analysis. */
+export function comparisonLabel(analysis) {
+  const type = DOC_TYPE_LABELS[analysis?.meta?.docType] ?? 'Legal Document';
+  return `${hostOf(analysis?.meta?.url) || 'Site'} ${type.toLowerCase()}`;
+}
+

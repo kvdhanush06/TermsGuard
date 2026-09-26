@@ -74,7 +74,10 @@ function detectCategories(text) {
     categories[id] = {
       present: true,
       severity: weight >= 7 ? 'High' : weight >= 4 ? 'Medium' : 'Low',
-      detail: `Document mentions ${id.replace(/_/g, ' ')}.`,
+      // Quote the policy's own wording rather than a fixed label, so that a
+      // change in the actual retention term produces a change in `detail`
+      // and is therefore detectable by the diff engine.
+      detail: evidence,
       evidence: [evidence],
     };
   }
@@ -136,6 +139,33 @@ const IMPACT_TEXT = {
   retention_duration: 'Data kept longer is exposed to more breach and subpoena risk.',
 };
 
+/** Short, human-readable headlines for the "what should I care about" list. */
+const CATEGORY_TITLES = {
+  ai_training: 'Your content may train AI models',
+  location: 'Your precise location is collected',
+  contacts: 'Your contacts are collected',
+  browsing_activity: 'Your browsing activity is collected',
+  payment_information: 'Payment information is collected',
+  government: 'Data can be disclosed to authorities',
+  business_transfers: 'Your data can change owner on a merger',
+  profiling: 'A profile is built about you',
+  advertisers: 'Your data is shared with advertisers',
+  vendors: 'Your data is shared with vendors',
+  affiliates: 'Your data is shared with affiliates',
+  advertising: 'Your data is used for advertising',
+  personalization: 'Content is personalised for you',
+  analytics: 'Your usage is measured with analytics',
+  personal_data: 'Personal details are collected',
+  device_data: 'Device information is collected',
+  retention_duration: 'How long your data is kept',
+  deletion_conditions: 'When your data is deleted',
+  access: 'You can request a copy of your data',
+  delete: 'You can request deletion',
+  correct: 'You can correct your information',
+  export: 'You can export your data',
+  opt_out: 'You can opt out',
+};
+
 function userImpactFor(categoryId) {
   return IMPACT_TEXT[categoryId] ?? 'This affects how much of your data the service holds and uses.';
 }
@@ -180,7 +210,11 @@ function buildSummary(categories, risk, docType) {
 function buildCareAbout(categories) {
   const order = { High: 0, Medium: 1, Low: 2 };
   return Object.entries(categories)
-    .map(([id, bucket]) => ({ title: bucket.detail, detail: userImpactFor(id), severity: bucket.severity, id }))
+    .map(([id, bucket]) => ({
+      title: CATEGORY_TITLES[id] ?? `Covers ${id.replace(/_/g, ' ')}.`,
+      detail: bucket.detail,
+      severity: bucket.severity,
+    }))
     .sort((a, b) => order[a.severity] - order[b.severity])
     .slice(0, 6)
     .map(({ title, detail, severity }) => ({ title, detail, severity }));
