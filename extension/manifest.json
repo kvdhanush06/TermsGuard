@@ -13,8 +13,10 @@
     ],
 
     "host_permissions": [
-        "http://*/*",
-        "https://*/*"
+        "https://api.groq.com/*",
+        "https://api.openai.com/*",
+        "https://generativelanguage.googleapis.com/*",
+        "http://localhost:11434/*"
     ],
 
     "background": {
@@ -59,13 +61,6 @@
         "48": "icons/icon-48.png",
         "128": "icons/icon-128.png"
     },
-
-    "web_accessible_resources": [
-        {
-            "resources": ["report.html", "report.js", "trust.html", "trust.js"],
-            "matches": ["http://*/*", "https://*/*"]
-        }
-    ],
 
     "browser_specific_settings": {
         "gecko": {
