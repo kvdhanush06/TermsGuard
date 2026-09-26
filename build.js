@@ -96,6 +96,47 @@ function assertNoSecrets(distDir, target) {
   }
 }
 
+/**
+ * Fails the build if a file the manifest references does not exist.
+ *
+ * Chrome refuses to load an extension whose manifest points at a missing
+ * icon, so catching this here turns a confusing browser error into a clear
+ * build failure.
+ */
+function assertManifestReferencesExist(manifest, distDir, target) {
+  const referenced = [
+    ...Object.values(manifest.icons ?? {}),
+    manifest.action?.default_popup,
+    manifest.action?.default_icon,
+    manifest.options_ui?.page,
+    manifest.background?.service_worker,
+    ...(manifest.background?.scripts ?? []),
+  ].filter(Boolean);
+
+  for (const relative of referenced) {
+    const full = path.join(distDir, relative);
+    if (!fs.existsSync(full)) {
+      throw new Error(
+        `Refusing to publish ${target} bundle: the manifest references "${relative}", which was not built.`,
+      );
+    }
+  }
+
+  // Content scripts and web-accessible resources are loaded by the browser at
+  // runtime rather than at install time, so they need checking separately.
+  const runtime = [
+    ...(manifest.content_scripts ?? []).flatMap((entry) => entry.js ?? []),
+    ...(manifest.web_accessible_resources ?? []).flatMap((entry) => entry.resources ?? []),
+  ];
+  for (const relative of runtime) {
+    if (!fs.existsSync(path.join(distDir, relative))) {
+      throw new Error(
+        `Refusing to publish ${target} bundle: "${relative}" is declared in the manifest but was not built.`,
+      );
+    }
+  }
+}
+
 function buildTarget(target) {
   const distDir = path.join(ROOT, `dist-${target}`);
   if (fs.existsSync(distDir)) fs.rmSync(distDir, { recursive: true, force: true });
@@ -108,6 +149,7 @@ function buildTarget(target) {
   const patched = patchManifest(manifest, target);
   fs.writeFileSync(manifestPath, `${JSON.stringify(patched, null, 2)}\n`);
 
+  assertManifestReferencesExist(patched, distDir, target);
   assertNoSecrets(distDir, target);
 
   const version = patched.version || '0.0.0';
