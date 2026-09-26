@@ -185,9 +185,34 @@ export function sanitizeStore(raw) {
     if (!record || typeof record !== 'object' || !Array.isArray(record.versions)) continue;
     const versions = record.versions
       .map((entry) => {
-        const analysis = migrateLegacyAnalysis(entry?.analysis, { url: entry?.url ?? key });
+        const stored = entry?.analysis;
+        if (!stored || typeof stored !== 'object') return null;
+
+        // Preserve metadata already derived at analysis time. Re-deriving it
+        // here would be wrong: the document text is deliberately not stored,
+        // so a hash, version or effective date cannot be recomputed, and
+        // silently blanking them would break change detection on every read.
+        const meta = stored.meta ?? {};
+        const analysis = migrateLegacyAnalysis(stored, {
+          url: entry.url ?? stored.meta?.url ?? key,
+          title: meta.title ?? entry.title ?? '',
+          host: meta.host,
+          docType: meta.docType,
+          version: meta.version ?? entry.version ?? null,
+          effectiveDate: meta.effectiveDate ?? entry.effectiveDate ?? null,
+          contentHash: meta.contentHash || entry.hash || '',
+          analyzedAt: meta.analyzedAt ?? entry.capturedAt,
+          provider: meta.provider,
+          providerLabel: meta.providerLabel,
+          engine: meta.engine,
+        });
         if (!analysis) return null;
-        return { ...entry, analysis, hash: analysis.meta?.contentHash ?? entry?.hash ?? '' };
+
+        return {
+          ...entry,
+          analysis,
+          hash: analysis.meta?.contentHash || entry?.hash || '',
+        };
       })
       .filter(Boolean);
     if (versions.length === 0) continue;

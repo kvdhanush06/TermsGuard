@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>TermsGuard - Full analysis</title>
+  <link rel="stylesheet" href="report.css">
+</head>
+<body>
+  <a class="skip-link" href="#report">Skip to the analysis</a>
+
+  <header class="topbar">
+    <p class="brand"><span aria-hidden="true">&#9878;</span> TermsGuard</p>
+    <button id="theme-toggle" class="icon-btn" type="button" aria-label="Switch between light and dark mode">&#9789;</button>
+  </header>
+
+  <main id="report" class="wrap" tabindex="-1">
+    <h1 id="doc-title" class="doc-title">Full analysis</h1>
+
+    <p id="status" class="status" role="status" aria-live="polite">Loading the stored analysis&hellip;</p>
+    <div id="fatal" class="fatal" role="alert" hidden></div>
+
+    <!-- 1. Document identity and transparency disclosure -->
+    <section id="intro" class="card" aria-labelledby="h-intro" hidden>
+      <h2 id="h-intro">Document</h2>
+      <p class="doc-sub" id="doc-sub"></p>
+      <dl id="doc-meta" class="meta-grid"></dl>
+      <p class="disclosure-note" id="provider-note"></p>
+      <ul class="link-row">
+        <li><a id="open-original" href="#" rel="noopener noreferrer" target="_blank">Open the original page</a></li>
+        <li><a id="open-trust" href="#">Website trust profile</a></li>
+        <li><a id="open-compare" href="#">Compare with another document</a></li>
+      </ul>
+    </section>
+
+    <!-- 2. Risk -->
+    <section id="risk" class="card" aria-labelledby="h-risk" hidden>
+      <h2 id="h-risk">Risk</h2>
+      <div id="risk-body"></div>
+    </section>
+
+    <!-- 3. Change report -->
+    <section id="changes" class="card" aria-labelledby="h-changes" hidden>
+      <h2 id="h-changes">Changes since the previous version</h2>
+      <div id="changes-body"></div>
+    </section>
+
+    <!-- 4. Complete category breakdown -->
+    <section id="categories" class="card" aria-labelledby="h-categories" hidden>
+      <h2 id="h-categories">Category breakdown</h2>
+      <p class="hint">
+        Every category TermsGuard checks is listed, including the ones this document never mentions.
+        &ldquo;Not mentioned&rdquo; means the text was silent, not that the practice is absent.
+      </p>
+      <p class="hint" id="category-tally"></p>
+      <div class="row-actions">
+        <button type="button" class="btn btn-ghost" data-expand="categories" aria-pressed="true">Collapse all groups</button>
+      </div>
+      <div id="category-groups"></div>
+    </section>
+
+    <!-- 5. Retention -->
+    <section id="retention" class="card" aria-labelledby="h-retention" hidden>
+      <h2 id="h-retention">Retention</h2>
+      <dl id="retention-body" class="meta-grid"></dl>
+    </section>
+
+    <!-- 6. Every clause -->
+    <section id="clauses" class="card" aria-labelledby="h-clauses" hidden>
+      <h2 id="h-clauses">Clauses</h2>
+      <div class="row-actions">
+        <button type="button" class="btn btn-ghost" data-expand="clauses" aria-pressed="true">Collapse all clauses</button>
+      </div>
+      <div id="clause-list"></div>
+    </section>
+
+    <!-- 7. Key points and red flags -->
+    <section id="highlights" class="card" aria-labelledby="h-highlights" hidden>
+      <h2 id="h-highlights">Key points and red flags</h2>
+      <h3 id="h-keypoints">Key points</h3>
+      <div id="key-points"></div>
+      <h3 id="h-redflags">Red flags</h3>
+      <div id="red-flags"></div>
+    </section>
+
+    <!-- 8. Actions -->
+    <section id="actions" class="card" aria-labelledby="h-actions" hidden>
+      <h2 id="h-actions">Actions</h2>
+      <div class="row-actions">
+        <button id="copy-report" type="button" class="btn">Copy full analysis</button>
+        <button id="print-report" type="button" class="btn">Print / Save as PDF</button>
+        <a id="back-to-site" class="btn btn-ghost" href="#" rel="noopener noreferrer" target="_blank">Back to the site</a>
+        <a id="compare-action" class="btn btn-ghost" href="#">Compare with another document</a>
+      </div>
+      <p class="hint" id="copy-status" role="status" aria-live="polite"></p>
+    </section>
+  </main>
+
+  <footer class="page-footer">
+    <p>TermsGuard stores every analysis in this browser only. Print or save this page to keep your own copy.</p>
+  </footer>
+
+  <script type="module" src="report.js"></script>
+</body>
+</html>

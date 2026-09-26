@@ -52,6 +52,40 @@ function splitSentences(text) {
     .filter((s) => s.length >= SENTENCE_MIN && s.length <= SENTENCE_MAX);
 }
 
+/**
+ * Returns the complete sentence around `index`, extended at most `padding`
+ * characters in each direction and always snapped to sentence boundaries.
+ *
+ * A fixed character window produces excerpts that begin mid-word and run
+ * across sentence boundaries, which read badly and highlight the wrong span on
+ * the page. Snapping keeps every evidence quote a complete, quotable thought.
+ */
+function sentenceAround(text, index, phraseLength) {
+  const boundary = /[.!?][)"']?\s/g;
+
+  // The sentence that CONTAINS the phrase is the one to quote. Looking at the
+  // phrase rather than at a padded window is what keeps the excerpt centred on
+  // the text that actually matched instead of on its neighbour.
+  const phraseEnd = index + phraseLength;
+  let sentenceStart = 0;
+  let match;
+  while ((match = boundary.exec(text)) !== null) {
+    if (match.index + match[0].length > index) break;
+    sentenceStart = match.index + match[0].length;
+  }
+
+  let sentenceEnd = text.length;
+  boundary.lastIndex = phraseEnd;
+  while ((match = boundary.exec(text)) !== null) {
+    if (match.index >= phraseEnd) {
+      sentenceEnd = match.index + match[0].length;
+      break;
+    }
+  }
+
+  return text.slice(sentenceStart, Math.max(phraseEnd, sentenceEnd)).trim();
+}
+
 function findEvidence(text, phrases) {
   const lower = text.toLowerCase();
   for (const phrase of phrases) {
@@ -59,7 +93,7 @@ function findEvidence(text, phrases) {
     if (index === -1) continue;
     // Skip phrases inside a negation window ("we do not sell your data").
     if (NEGATING_PREFIX.test(lower.slice(Math.max(0, index - 60), index))) continue;
-    return clampText(text.slice(Math.max(0, index - 60), index + phrase.length + 60), 300);
+    return clampText(sentenceAround(text, index, phrase.length), 300);
   }
   return null;
 }

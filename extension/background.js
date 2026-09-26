@@ -18,7 +18,8 @@ import { recordVersion, getTimeline, getLatestVersion, listTrackedUrls, pruneSto
 import { buildTrustProfile, listTrustProfiles } from './core/trust.js';
 import { describeChange } from './core/diff.js';
 import {
-  getSettings, getHistoryStore, saveHistoryStore, deleteAllData, deleteUrl, getStorageFootprint,
+  getSettings, saveSettings, getHistoryStore, saveHistoryStore,
+  deleteAllData, deleteUrl, getStorageFootprint,
 } from './core/storage.js';
 import { contentHash, detectDocType, detectVersion, detectEffectiveDate } from './core/hash.js';
 import { isValidAnalysis } from './core/schema.js';
@@ -114,6 +115,7 @@ export async function analyzeDocument({ text, url, title }) {
     changed: Boolean(diff?.changed),
     pruned: pruned.pruned,
   };
+}
 
 /**
  * Message router.
@@ -197,8 +199,8 @@ const handlers = {
   },
 
   async listTrackedUrls() {
-    const store = await getHistoryStore();
-    return { ok: true, urls: listTrackedUrls(store) };
+    const historyStore = await getHistoryStore();
+    return { ok: true, urls: listTrackedUrls(historyStore) };
   },
 
   async ping() {
@@ -208,7 +210,6 @@ const handlers = {
 
 /** Writes settings, re-redacting the keys in the returned value. */
 async function saveSettingsSafe(patch) {
-  const { saveSettings } = await import('./core/storage.js');
   const next = await saveSettings(patch);
   return {
     ...next,
@@ -242,5 +243,3 @@ chrome.runtime.onInstalled.addListener(() => {
 chrome.runtime.onStartup?.addListener?.(() => {
   requestTimes = [];
 });
-
-}

@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>TermsGuard - Trust profile</title>
+  <link rel="stylesheet" href="trust.css">
+</head>
+<body>
+  <a class="skip-link" href="#profile">Skip to the trust profile</a>
+
+  <header class="topbar">
+    <p class="brand"><span aria-hidden="true">&#9878;</span> TermsGuard</p>
+    <button id="theme-toggle" class="icon-btn" type="button" aria-label="Switch between light and dark mode">&#9789;</button>
+  </header>
+
+  <main class="wrap">
+    <h1 id="page-title" class="page-title">Website trust profile</h1>
+
+    <!-- Site switcher -->
+    <nav class="switcher" aria-labelledby="h-switcher">
+      <h2 id="h-switcher" class="switcher-title">Site</h2>
+      <div class="switcher-row">
+        <label class="visually-hidden" for="site-select">Choose a website</label>
+        <select id="site-select" aria-describedby="site-hint"></select>
+        <a id="site-report-link" class="btn btn-ghost" href="#" hidden>Full document report</a>
+      </div>
+      <p class="hint" id="site-hint">
+        Every host TermsGuard holds an analysis for, most recently seen first.
+      </p>
+    </nav>
+
+    <p id="status" class="status" role="status" aria-live="polite">Loading saved sites&hellip;</p>
+    <div id="fatal" class="fatal" role="alert" hidden></div>
+
+    <div id="profile" tabindex="-1">
+
+      <!-- Header: host and overall risk -->
+      <section id="overview" class="card" aria-labelledby="h-overview" hidden>
+        <h2 id="h-overview" class="visually-hidden">Overview</h2>
+        <div id="overview-body"></div>
+      </section>
+
+      <!-- Terms / Privacy / Cookies document slots -->
+      <section id="documents" class="card" aria-labelledby="h-documents" hidden>
+        <h2 id="h-documents">Documents</h2>
+        <p class="hint">A missing policy is not a clean policy. It usually means the site never published
+          one under a name TermsGuard could recognise.</p>
+        <ul id="document-slots" class="slot-list"></ul>
+      </section>
+
+      <!-- Trackers -->
+      <section id="trackers" class="card" aria-labelledby="h-trackers" hidden>
+        <h2 id="h-trackers">Trackers</h2>
+        <div id="tracker-body"></div>
+      </section>
+
+      <!-- Data collection: the five taxonomy groups -->
+      <section id="data" class="card" aria-labelledby="h-data" hidden>
+        <h2 id="h-data">Data collection</h2>
+        <p class="hint">Counts are out of every category TermsGuard checks in that group, across all of
+          this site's stored documents.</p>
+        <div id="group-list"></div>
+      </section>
+
+      <!-- Risk areas -->
+      <section id="risks" class="card" aria-labelledby="h-risks" hidden>
+        <h2 id="h-risks">Risk areas</h2>
+        <div id="risk-body"></div>
+      </section>
+
+      <!-- User rights -->
+      <section id="rights" class="card" aria-labelledby="h-rights" hidden>
+        <h2 id="h-rights">Your rights</h2>
+        <div id="rights-body"></div>
+      </section>
+
+      <!-- Policy history -->
+      <section id="history" class="card" aria-labelledby="h-history" hidden>
+        <h2 id="h-history">Policy history</h2>
+        <div class="table-scroll" role="region" aria-labelledby="h-history" tabindex="0">
+          <table id="history-table">
+            <caption class="visually-hidden">Every stored version of this site's policies, newest first</caption>
+            <thead>
+              <tr>
+                <th scope="col">Version</th>
+                <th scope="col">Date</th>
+                <th scope="col">Hash</th>
+                <th scope="col">Changes</th>
+                <th scope="col">Report</th>
+              </tr>
+            </thead>
+            <tbody id="history-rows"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <!-- Comparison mode -->
+    <section id="compare" class="card" aria-labelledby="h-compare">
+      <h2 id="h-compare">Compare two services</h2>
+      <p class="hint">
+        Pick two saved sites or documents. Every dimension is judged from stored analysis only; a
+        dimension with no data on one side reads &ldquo;Not enough data&rdquo; and never counts as a win.
+      </p>
+
+      <form id="compare-form" class="compare-form">
+        <div class="compare-fields">
+          <div class="compare-field">
+            <label for="side-a">First service</label>
+            <select id="side-a" name="a"></select>
+          </div>
+          <div class="compare-field">
+            <label for="side-b">Second service</label>
+            <select id="side-b" name="b"></select>
+          </div>
+        </div>
+        <div class="row-actions">
+          <button type="submit" class="btn">Compare</button>
+          <button type="button" class="btn btn-ghost" id="swap-sides">Swap sides</button>
+          <button type="button" class="btn btn-ghost" id="copy-comparison" disabled>Copy comparison</button>
+        </div>
+      </form>
+
+      <p id="compare-status" class="status" role="status" aria-live="polite"></p>
+      <div id="comparison-output" tabindex="-1"></div>
+    </section>
+  </main>
+
+  <footer class="page-footer">
+    <p>TermsGuard stores every analysis in this browser only. Nothing is sent to a TermsGuard server.</p>
+  </footer>
+
+  <script type="module" src="trust.js"></script>
+</body>
+</html>
