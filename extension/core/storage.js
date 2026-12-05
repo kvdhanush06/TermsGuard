@@ -1,17 +1,16 @@
 /**
- * Feature J - Privacy architecture.
+ * Centralised extension data store.
  *
- * Centralises every read and write of extension data. The design goals are:
+ * Handles reads and writes for extension state. Raw document text is never
+ * persisted — only the extracted analysis, a fingerprint, and a normalized
+ * URL make it into storage.
  *
- *   1. Minimize collection. Raw document text is never persisted. Only the
- *      extracted analysis, a fingerprint, and a normalized URL are stored.
- *   2. Local by default. chrome.storage.local only; no sync, no server, no
- *      analytics, no telemetry of any kind.
- *   3. Explicit provider disclosure. Settings record which provider ran and
- *      whether the run was local, so the UI can always answer "who saw this
- *      document?".
- *   4. Deletion. Every stored key is removable, and "delete everything" is a
- *      single documented call.
+ * Local by default: chrome.storage.local only, with no sync, server, or
+ * telemetry. Settings always record which provider ran and whether the run
+ * was local, so the UI can answer "who saw this document?".
+ *
+ * Everything in storage can be removed, and "delete everything" is a single
+ * documented call.
  */
 
 import { sanitizeStore, STORAGE_KEY } from './history.js';
@@ -20,18 +19,19 @@ import { hostOf, isHttpUrl } from './util.js';
 export const SETTINGS_KEY = 'settings';
 export const THEME_KEY = 'prefs';
 
-/** v1 stored analyses directly under the raw URL; removed by deleteAllData. */
+/** Legacy v1 key shape: analyses stored directly under the raw URL; removed by deleteAllData. */
 export const LEGACY_URL_PREFIX = 'http';
 
-/** Default settings. localOnly keeps every document on the device. */
+/** Default user settings. localOnly keeps every document on the device. */
 export const DEFAULT_SETTINGS = Object.freeze({
   providerOrder: ['groq'],
   apiKeys: {},
   models: {},
+  providerConsents: {},
   localOnly: false,
   notifyOnChange: true,
   notifyOnHighRisk: true,
-  autoAnalyze: true,
+  autoAnalyze: false,
   highlightPage: true,
   retentionDays: 90,
 });
@@ -75,6 +75,15 @@ export function sanitizeSettings(raw) {
   if (raw.models && typeof raw.models === 'object') {
     for (const [id, model] of Object.entries(raw.models)) {
       if (typeof model === 'string' && model.trim()) out.models[id] = model.trim().slice(0, 120);
+    }
+  }
+  if (raw.providerConsents && typeof raw.providerConsents === 'object') {
+    for (const id of ['groq', 'openai', 'gemini']) {
+      const consent = raw.providerConsents[id];
+      const grantedAt = Number(consent?.grantedAt);
+      if (consent?.version === 1 && Number.isFinite(grantedAt) && grantedAt > 0 && grantedAt <= Date.now()) {
+        out.providerConsents[id] = { version: 1, grantedAt: Math.round(grantedAt) };
+      }
     }
   }
   for (const flag of ['localOnly', 'notifyOnChange', 'notifyOnHighRisk', 'autoAnalyze', 'highlightPage']) {
@@ -148,8 +157,7 @@ export async function deleteUrl(url) {
   return true;
 }
 
-/**
- * Feature J: removes every trace of stored data, including the legacy v1 keys
+/**  * Removes every trace of stored data, including the legacy v1 keys
  * that held analyses under raw URLs. Used by "Delete all data" in options.
  */
 export async function deleteAllData() {

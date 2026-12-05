@@ -1,12 +1,13 @@
 /**
  * TermsGuard content script.
  *
- * Runs on legal-looking pages and does two things:
- *   1. Extracts the document text and asks the background worker to analyse it.
- *   2. Applies inline risk annotations once the analysis comes back.
+ * Runs on pages that look like legal documents and does two things:
+ *   1. Pulls the document text out of the page and asks the background worker
+ *      to analyse it.
+ *   2. Marks up risky clauses inline once the analysis comes back.
  *
- * It never sends anything anywhere itself: the background worker owns all
- * network access, and the raw extracted text lives only in memory here.
+ * It never sends anything anywhere itself. The background worker owns all network
+ * access, and the extracted text lives only in memory here.
  */
 
 import { highlightEvidence, clearHighlights } from './content/highlight.js';
@@ -161,6 +162,6 @@ window.__termsGuard = {
   clear: removeAnnotations,
 };
 
-// Run once per document load.
-void analyzeCurrentPage();
+// Analysis is deliberately not started on load. The popup triggers this API
+// only after the user chooses to analyze the active page.
 

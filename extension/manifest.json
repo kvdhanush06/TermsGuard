@@ -34,27 +34,6 @@
         "open_in_tab": true
     },
 
-    "content_scripts": [
-        {
-            "matches": [
-                "*://*/*privacy*",
-                "*://*/*terms*",
-                "*://*/*policy*",
-                "*://*/*eula*",
-                "*://*/*license*",
-                "*://*/*agreement*",
-                "*://*/*tos*",
-                "*://*/*legal*",
-                "*://*/*cookie*",
-                "*://*/*conditions*",
-                "*://*/*user-agreement*"
-            ],
-            "js": ["content.js"],
-            "run_at": "document_idle",
-            "all_frames": false
-        }
-    ],
-
     "icons": {
         "16": "icons/icon-16.png",
         "32": "icons/icon-32.png",

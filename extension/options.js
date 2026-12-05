@@ -1,9 +1,9 @@
 /**
  * TermsGuard options page.
  *
- * Configures the AI provider chain (Feature I) and the privacy controls
- * (Feature J). Every change is saved immediately; there is no save button,
- * because an unsaved privacy setting is a privacy setting that is off.
+ * Configures the provider chain and the privacy controls. Every change is saved
+ * immediately; there is no save button, because an unsaved privacy setting is a
+ * privacy setting that is off.
  */
 
 import { PROVIDER_CATALOG, isKnownProvider } from './providers/index.js';
@@ -101,6 +101,13 @@ function renderProviders() {
       </div>
       <div class="provider-body">
         <p class="hint">${escapeHtml(meta.help)}</p>
+        ${meta.hosted ? `
+          <label class="field privacy-toggle" for="consent-${escapeHtml(meta.id)}">
+            <input type="checkbox" id="consent-${escapeHtml(meta.id)}" data-act="consent"
+                   ${settings.providerConsents?.[meta.id]?.version === 1 ? 'checked' : ''}>
+            <span><strong>Allow ${escapeHtml(meta.label)} to receive policy text</strong>
+              <small>Required before this provider can be used. You can revoke this at any time.</small></span>
+          </label>` : ''}
         ${meta.requiresKey ? `
           <div class="provider-row">
             <input type="password" id="key-${escapeHtml(meta.id)}" autocomplete="off"
@@ -194,6 +201,20 @@ async function init() {
       void persist({ apiKeys: { ...apiKeys } });
       setStatus('API key removed.', 'ok');
     }
+  });
+
+  el('provider-list').addEventListener('change', async (event) => {
+    const input = event.target;
+    if (!(input instanceof HTMLInputElement) || input.dataset.act !== 'consent') return;
+    const id = input.closest('.provider')?.dataset.id;
+    if (!id) return;
+    const providerConsents = { ...(settings.providerConsents ?? {}) };
+    if (input.checked) providerConsents[id] = { version: 1, grantedAt: Date.now() };
+    else delete providerConsents[id];
+    await persist({ providerConsents });
+    setStatus(input.checked
+      ? `${PROVIDER_CATALOG.find((entry) => entry.id === id)?.label} consent saved.`
+      : 'Provider consent revoked. Future analyses stay on device unless another provider is consented.', 'ok');
   });
 
   // Keys and models are written on blur so a partial value is never stored.

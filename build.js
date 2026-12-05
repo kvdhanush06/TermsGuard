@@ -125,6 +125,8 @@ function assertManifestReferencesExist(manifest, distDir, target) {
   // Content scripts and web-accessible resources are loaded by the browser at
   // runtime rather than at install time, so they need checking separately.
   const runtime = [
+    // This file is injected by popup.js after a user clicks the analyze button.
+    'content/injected.js',
     ...(manifest.content_scripts ?? []).flatMap((entry) => entry.js ?? []),
     ...(manifest.web_accessible_resources ?? []).flatMap((entry) => entry.resources ?? []),
   ];

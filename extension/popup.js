@@ -1,20 +1,20 @@
 /**
  * TermsGuard popup.
  *
- * The popup is the entry point to an analysis TermsGuard has already stored for
- * the current tab. It never analyses anything itself: the background service
- * worker owns extraction, the provider call and the history store, and the
- * popup only renders what `getPageReport` returns.
+ * The popup is how you get at an analysis TermsGuard has already stored for the
+ * current tab. It does not analyse anything itself. The background service worker
+ * owns extraction, the provider call, and the history store — the popup just
+ * renders what `getPageReport` hands back.
  *
- * Design rules followed here:
- *   - Untrusted text (document titles, summaries, clause quotes, categories) is
- *     escaped with `escapeHtml` before it reaches innerHTML.
- *   - No inline scripts and no inline event handlers: MV3 forbids inline script
- *     entirely, so every control is bound with `addEventListener`.
- *   - Every privileged call degrades gracefully. An asleep service worker is
- *     woken and retried once before the popup shows an error state.
- *   - The popup works on any tab, including `chrome://` pages where there is no
- *     document to read.
+ * A few rules this file follows:
+ *   - Untrusted text (titles, summaries, clause quotes, categories) is run through
+ *     `escapeHtml` before it touches innerHTML.
+ *   - No inline scripts, no inline event handlers. MV3 bans inline script anyway, so
+ *     every control is wired with `addEventListener`.
+ *   - Every privileged call degrades gracefully. If the service worker is asleep, the
+ *     popup wakes it and retries once; a second failure becomes a real error state.
+ *   - The popup works on any tab, even `chrome://` pages where there is nothing to
+ *     read.
  */
 
 import { CATEGORY_GROUPS, categoryLabel } from './core/taxonomy.js';
@@ -838,9 +838,13 @@ async function retryAnalysis() {
       setStatus('TermsGuard cannot reach this tab. Reload the page and try again.', 'error');
       return;
     }
+    await chrome.scripting.executeScript({
+      target: { tabId: state.tabId },
+      files: ['content/injected.js'],
+    });
     const [injection] = await chrome.scripting.executeScript({
       target: { tabId: state.tabId },
-      func: () => (window.__termsGuard ? window.__termsGuard.analyze({ force: true }) : null),
+      func: () => globalThis.__termsGuard?.analyze({ force: true }) ?? null,
     });
     const result = injection?.result;
     if (result?.ok) setStatus('Analysis finished.', 'ok');

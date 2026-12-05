@@ -1,14 +1,14 @@
 /**
- * Feature I — provider registry with ordered fallback.
+ * Provider registry with ordered fallback.
  *
  * The user's configured provider order is authoritative. If the preferred
- * provider fails for any reason (missing key, network, rate limit, bad
- * response) the next configured provider is tried automatically, and the
+ * provider fails for any reason — missing key, network, rate limit, bad
+ * response — the next configured provider is tried automatically, and the
  * attempt log is attached to the result so the UI can show *why* a fallback
  * provider was used.
  *
- * Feature J: when `localOnly` is set, no network call is attempted at all and
- * the local heuristic engine is used instead.
+ * When `localOnly` is set, no network call is attempted at all and the local
+ * heuristic engine is used instead.
  */
 
 import { GroqProvider, OpenAIProvider, GeminiProvider, OllamaProvider, assertUsableText } from './vendors.js';
@@ -27,9 +27,9 @@ export const PROVIDER_CLASSES = Object.freeze({
 
 /** Human-readable provider metadata used by the options page. */
 export const PROVIDER_CATALOG = Object.freeze([
-  { id: 'groq', label: 'Groq', requiresKey: true, hosted: true, keyHint: 'Starts with gsk_', help: 'Fast open models. Data is sent to Groq.' },
-  { id: 'openai', label: 'OpenAI', requiresKey: true, hosted: true, keyHint: 'Starts with sk-', help: 'Data is sent to OpenAI.' },
-  { id: 'gemini', label: 'Google Gemini', requiresKey: true, hosted: true, keyHint: 'Google AI Studio key', help: 'Data is sent to Google.' },
+  { id: 'groq', label: 'Groq', requiresKey: true, hosted: true, keyHint: 'Starts with gsk_', help: 'The extracted policy text and document context are sent to Groq when you analyze with this provider.' },
+  { id: 'openai', label: 'OpenAI', requiresKey: true, hosted: true, keyHint: 'Starts with sk-', help: 'The extracted policy text and document context are sent to OpenAI when you analyze with this provider.' },
+  { id: 'gemini', label: 'Google Gemini', requiresKey: true, hosted: true, keyHint: 'Google AI Studio key', help: 'The extracted policy text and document context are sent to Google when you analyze with this provider.' },
   { id: 'ollama', label: 'Ollama (local)', requiresKey: false, hosted: false, keyHint: '', help: 'Runs a model on this computer. No data leaves your device.' },
 ]);
 

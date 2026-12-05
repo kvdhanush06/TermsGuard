@@ -18,13 +18,15 @@
 
     <div id="status" class="status" role="status" aria-live="polite"></div>
 
-    <!-- Feature I: AI provider abstraction -->
+    <!-- AI provider -->
     <section class="card" aria-labelledby="h-provider">
       <h2 id="h-provider">AI provider</h2>
       <p class="hint">
-        TermsGuard is not tied to one vendor. Providers are tried in the order below and
-        the next one is used automatically if one fails. Your key is stored only in this
-        browser and is sent only to the provider you selected.
+        Hosted providers are disabled until you grant consent for each one below. When
+        enabled, the extracted policy text and document context are sent to that provider
+        for analysis. Provider order controls fallback among providers you have consented
+        to. API keys are stored in this browser's extension storage; browser storage is
+        not encrypted by TermsGuard.
       </p>
 
       <div class="field privacy-toggle">
@@ -42,7 +44,7 @@
       <p class="hint">Drag to reorder, or use the arrow buttons. The first configured provider is tried first.</p>
     </section>
 
-    <!-- Feature J: privacy controls -->
+    <!-- Privacy & data -->
     <section class="card" aria-labelledby="h-privacy">
       <h2 id="h-privacy">Privacy &amp; data</h2>
 

@@ -1,13 +1,10 @@
 /**
- * Feature D - Historical policy tracking.
+ * Per-document history store with bounded retention.
  *
- * Keeps a per-URL timeline of every version TermsGuard has seen:
- *
- *   Policy version | Date | Hash | Changes
- *
- * Each entry stores the full analysis plus the diff against the version
- * immediately before it, so the UI can answer "what changed?" without
- * recomputing anything. Entries are pruned to a bounded retention window.
+ * Keeps a per-URL timeline of every analysis TermsGuard has stored, with
+ * the diff against the previous version so the UI can answer "what changed?
+ *" without recomputing anything. Pruned against the configured retention
+ * window.
  */
 
 import { migrateLegacyAnalysis } from './schema.js';
@@ -58,7 +55,7 @@ export function toTimelineEntry(entry) {
     riskScore: entry.analysis?.risk?.score ?? null,
     docType: entry.analysis?.meta?.docType ?? 'other',
     provider: entry.analysis?.meta?.provider ?? 'unknown',
-    engine: entry.analysis?.meta?.engine ?? 'ai',
+    engine: entry.analysis?.meta?.engine ?? 'remote',
     changeCount: entry.changeCount ?? 0,
     changeCounts: entry.changeCounts ?? { significant: 0, moderate: 0, minor: 0 },
     isFirst: Boolean(entry.isFirst),
@@ -159,19 +156,31 @@ export function listTrackedUrls(store) {
 }
 
 /**
- * Drops the least recently seen URLs once the store exceeds its cap, so local
- * storage cannot grow without bound (Feature J).
+ * Drops the least recently seen URLs once the store exceeds its cap, so local  * storage cannot grow without bound.
  */
-export function pruneStore(store, maxUrls = MAX_TRACKED_URLS) {
-  const keys = Object.keys(store ?? {});
-  if (keys.length <= maxUrls) return { store, pruned: 0 };
+export function pruneStore(store, maxUrls = MAX_TRACKED_URLS, retentionDays = null, now = Date.now()) {
+  const cutoff = retentionDays == null
+    ? Number.NEGATIVE_INFINITY
+    : now - Math.max(1, Math.min(365, Number(retentionDays) || 365)) * 24 * 60 * 60 * 1000;
+  const retained = {};
+  let expiredVersions = 0;
+  for (const [key, record] of Object.entries(store ?? {})) {
+    const versions = (record?.versions ?? []).filter((entry) => {
+      const keep = Number.isFinite(entry?.capturedAt) && entry.capturedAt >= cutoff;
+      if (!keep) expiredVersions += 1;
+      return keep;
+    });
+    if (versions.length) retained[key] = { ...record, versions };
+  }
+  const keys = Object.keys(retained);
+  if (keys.length <= maxUrls) return { store: retained, pruned: 0, expiredVersions };
   const ordered = keys
-    .map((key) => ({ key, lastSeen: store[key]?.versions?.[0]?.capturedAt ?? 0 }))
+    .map((key) => ({ key, lastSeen: retained[key]?.versions?.[0]?.capturedAt ?? 0 }))
     .sort((a, b) => b.lastSeen - a.lastSeen);
   const keep = new Set(ordered.slice(0, maxUrls).map((item) => item.key));
   const next = {};
-  for (const key of keys) if (keep.has(key)) next[key] = store[key];
-  return { store: next, pruned: keys.length - keep.size };
+  for (const key of keys) if (keep.has(key)) next[key] = retained[key];
+  return { store: next, pruned: keys.length - keep.size, expiredVersions };
 }
 
 /**

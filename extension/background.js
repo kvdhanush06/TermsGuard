@@ -1,16 +1,17 @@
 /**
  * TermsGuard background service worker.
  *
- * Owns every privileged operation:
- *   - receives extracted page text and runs the analysis pipeline
- *   - records the result in the version history and computes the change diff
- *   - notifies the user about high risk and about policy changes
- *   - answers the popup, report and options pages
+ * This is where the privileged stuff lives: receiving extracted page text,
+ * running the pipeline, recording the result in history, computing diffs,
+ * firing notifications, and answering the popup/report/options pages.
  *
- * Design rules:
- *   - Page text is untrusted input: size-capped and validated before use.
- *   - Raw document text is never persisted (Feature J).
- *   - Nothing here calls a network endpoint directly; providers do that.
+ * Some ground rules:
+ *   - Page text is untrusted input. It gets size-capped and validated before
+ *     anything else touches it.
+ *   - Raw document text never hits disk (see PRIVACY.md). Only the analysis,
+ *     a hash, and a URL are stored.
+ *   - This file does not call any network endpoint directly. That's what the
+ *     providers are for.
  */
 
 import { runAnalysis } from './providers/index.js';
@@ -25,16 +26,41 @@ import { contentHash, detectDocType, detectVersion, detectEffectiveDate } from '
 import { isValidAnalysis } from './core/schema.js';
 import { isHttpUrl, hostOf, clampText } from './core/util.js';
 
-/** Hard limits. A legal page can be long, but never unbounded. */
+/** Hard limits. Legal pages can be long; they cannot be unbounded. */
 const MAX_TEXT_CHARS = 60000;
 const MAX_URL_CHARS = 2048;
 const MAX_TITLE_CHARS = 500;
 const MAX_REQUESTS_PER_MINUTE = 20;
 
 const NOTIFICATION_PREFIX = 'termsguard';
+export const PROVIDER_CONSENT_VERSION = 1;
+const HOSTED_PROVIDER_IDS = new Set(['groq', 'openai', 'gemini']);
 let requestTimes = [];
 
-/** Sliding-window rate limit so a redirect loop cannot hammer providers. */
+/** Removes hosted providers until the user has consented to their disclosure. */
+export function providersAllowedByConsent(settings, now = Date.now()) {
+  const order = Array.isArray(settings?.providerOrder) ? settings.providerOrder : [];
+  const consents = settings?.providerConsents ?? {};
+  return order.filter((id) => {
+    if (!HOSTED_PROVIDER_IDS.has(id)) return true;
+    const grant = consents[id];
+    const grantedAt = Number(grant?.grantedAt);
+    return grant?.version === PROVIDER_CONSENT_VERSION
+      && Number.isFinite(grantedAt)
+      && grantedAt > 0
+      && grantedAt <= now;
+  });
+}
+
+/** Analysis messages must come from this extension's top-level active tab. */
+export function isAuthorizedAnalyzeSender(sender, message) {
+  if (!sender || sender.id !== chrome.runtime.id) return false;
+  if (!Number.isInteger(sender.tab?.id) || sender.frameId !== 0) return false;
+  if (typeof sender.url !== 'string' || sender.url !== message?.url) return false;
+  return isHttpUrl(sender.url);
+}
+
+/** Sliding-window rate limit. Stops a redirect loop from hammering a provider. */
 function rateLimited() {
   const now = Date.now();
   requestTimes = requestTimes.filter((t) => now - t < 60000);
@@ -45,7 +71,7 @@ function rateLimited() {
 
 /**
  * Validates an inbound analysis request from a content script.
- * Returns a normalized request, or null when the message is unusable.
+ * Returns a normalized request, or null if the message is not usable.
  */
 export function parseAnalyzeMessage(message) {
   if (!message || message.action !== 'analyze') return null;
@@ -73,8 +99,6 @@ function notify(id, title, message, priority = 0) {
 
 /**
  * Full pipeline for one document: analyse, record, diff, notify.
- *
- * @returns {Promise<object>} the analysis plus the change report
  */
 export async function analyzeDocument({ text, url, title }) {
   const settings = await getSettings();
@@ -90,13 +114,17 @@ export async function analyzeDocument({ text, url, title }) {
     contentHash: contentHash(text),
   };
 
-  const analysis = await runAnalysis({ text, context, settings });
+  const analysis = await runAnalysis({
+    text,
+    context,
+    settings: { ...settings, providerOrder: providersAllowedByConsent(settings) },
+  });
   if (!isValidAnalysis(analysis)) throw new Error('ANALYSIS_INVALID');
 
-  // Persist the analysis only. The raw text is deliberately not stored.
+  // Persist the analysis only. Raw text is deliberately not stored.
   const store = await getHistoryStore();
   const { entry, diff, unchanged, isNew } = recordVersion(store, analysis);
-  const pruned = pruneStore(store);
+  const pruned = pruneStore(store, undefined, settings.retentionDays);
   await saveHistoryStore(pruned.store);
 
   if (settings.notifyOnHighRisk && analysis.risk.level === 'High') {
@@ -120,9 +148,9 @@ export async function analyzeDocument({ text, url, title }) {
 /**
  * Message router.
  *
- * Every action is explicitly allow-listed and individually guarded. Unknown
- * actions return an error rather than being ignored, so a caller always gets a
- * definite answer.
+ * Every action is allow-listed and individually guarded. Unknown actions come
+ * back with an error instead of being silently ignored, so a caller always gets
+ * a definite answer.
  */
 const handlers = {
   async analyze(message) {
@@ -152,7 +180,7 @@ const handlers = {
     };
   },
 
-  /** Full website trust profile for a host (Feature E). */
+  /** Full website trust profile for a host. */
   async getTrustProfile({ host }) {
     if (typeof host !== 'string' || !host.trim()) return { ok: false, error: 'INVALID_HOST' };
     const store = await getHistoryStore();
@@ -184,7 +212,7 @@ const handlers = {
     return { ok: true, settings: await saveSettingsSafe(settings) };
   },
 
-  /** Data footprint for the privacy panel (Feature J). */
+  /** Data footprint for the privacy panel. */
   async getStorageFootprint() {
     return { ok: true, ...(await getStorageFootprint()) };
   },
@@ -219,12 +247,17 @@ async function saveSettingsSafe(patch) {
   };
 }
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   const action = message?.action;
   const handler = handlers[action];
 
   if (!handler) {
     sendResponse({ ok: false, error: 'UNKNOWN_ACTION' });
+    return false;
+  }
+
+  if (action === 'analyze' && !isAuthorizedAnalyzeSender(sender, message)) {
+    sendResponse({ ok: false, error: 'INVALID_SENDER' });
     return false;
   }
 
