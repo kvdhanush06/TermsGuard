@@ -75,12 +75,23 @@ function rateLimited() {
  */
 export function parseAnalyzeMessage(message) {
   if (!message || message.action !== 'analyze') return null;
-  const text = typeof message.text === 'string' ? message.text.trim() : '';
-  if (!text || text.length > MAX_TEXT_CHARS) return null;
+  const rawText = typeof message.text === 'string' ? message.text.trim() : '';
+  if (!rawText) return null;
+  const text = rawText.slice(0, MAX_TEXT_CHARS);
   if (typeof message.url !== 'string' || message.url.length > MAX_URL_CHARS) return null;
   if (!isHttpUrl(message.url)) return null;
   const title = typeof message.title === 'string' ? clampText(message.title, MAX_TITLE_CHARS) : '';
-  return { text, url: message.url, title };
+  const extraction = message.extraction && typeof message.extraction === 'object'
+    ? {
+      complete: message.extraction.complete === true && rawText.length <= MAX_TEXT_CHARS,
+      analyzedChars: Math.max(0, Math.min(MAX_TEXT_CHARS, Number(message.extraction.analyzedChars) || text.length)),
+      sourceChars: Math.max(rawText.length, Number(message.extraction.sourceChars) || rawText.length),
+      omittedChars: Math.max(0, Number(message.extraction.omittedChars) || 0, rawText.length - text.length),
+      reason: rawText.length > MAX_TEXT_CHARS ? 'character-limit'
+        : typeof message.extraction.reason === 'string' ? message.extraction.reason.slice(0, 100) : null,
+    }
+    : { complete: true, analyzedChars: text.length, sourceChars: text.length, omittedChars: 0, reason: null };
+  return { text, url: message.url, title, extraction };
 }
 
 function notify(id, title, message, priority = 0) {
@@ -100,7 +111,7 @@ function notify(id, title, message, priority = 0) {
 /**
  * Full pipeline for one document: analyse, record, diff, notify.
  */
-export async function analyzeDocument({ text, url, title }) {
+export async function analyzeDocument({ text, url, title, extraction }) {
   const settings = await getSettings();
   const host = hostOf(url);
 
@@ -112,6 +123,7 @@ export async function analyzeDocument({ text, url, title }) {
     version: detectVersion(text),
     effectiveDate: detectEffectiveDate(text),
     contentHash: contentHash(text),
+    extraction,
   };
 
   const analysis = await runAnalysis({

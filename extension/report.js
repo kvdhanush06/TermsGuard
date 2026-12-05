@@ -1,16 +1,16 @@
 /**
  * TermsGuard full report page.
  *
- * Renders the complete analysis of ONE document, read from `?url=`. The page is
- * a transparency surface: it always states which provider (or the local engine)
+ * Renders the complete analysis of one document, read from `?url=`. The page is
+ * a transparency surface: it always says which provider (or the local engine)
  * produced the text, what the risk level means, every category TermsGuard looks
- * for - including the ones the document never mentions - and every clause in
- * plain English with the evidence it came from.
+ * for — including the ones the document never mentions — and every clause in plain
+ * English with the evidence it came from.
  *
- * The background worker answers `getPageReport` with the latest analysis and
- * the version timeline, but only the change *counts*. The full change list is
- * therefore recomputed here from the local store with the same `diffAnalyses`
- * engine the worker uses, so the page and the popup always agree.
+ * The background worker answers `getPageReport` with the latest analysis and the
+ * version timeline, but only the change *counts*. The full change list is
+ * recomputed here from the local store using the same `diffAnalyses` engine the
+ * worker uses, so the page and the popup stay in agreement.
  */
 
 import { CATEGORY_GROUPS, categoryLabel } from './core/taxonomy.js';
@@ -167,18 +167,23 @@ function renderIntro(analysis) {
   el('doc-sub').textContent = `${DOC_TYPE_LABELS[docType] ?? 'Legal document'} on `
     + textOr(meta.host ?? hostOf(url), 'an unknown site');
 
+  const coverage = analysis?.extraction;
+  const coverageNotice = coverage?.complete === false
+    ? `Partial extraction: analyzed ${Number(coverage.analyzedChars) || 0} of ${Number(coverage.sourceChars) || 0} characters; ${Number(coverage.omittedChars) || 0} omitted (${coverage.reason || 'limit reached'}). Findings may miss content beyond the analyzed section.`
+    : '';
+
   const engine = String(meta.engine ?? 'unknown');
   const isLocal = engine.toLowerCase() === 'local' || engine.toLowerCase() === 'none';
   const note = el('provider-note');
 
   if (note) {
-    note.innerHTML = isLocal
+    note.innerHTML = `${coverageNotice ? `<strong>${escapeHtml(coverageNotice)}</strong><br>` : ''}${isLocal
       ? '<strong>Analysed on this device.</strong> The built-in local engine produced this analysis, '
         + 'so no document text was sent to any provider.'
       : `<strong>Analysed by ${escapeHtml(textOr(meta.providerLabel, 'Unknown provider'))}.</strong> `
         + 'The text of this document was sent to that provider to produce this analysis. '
         + `Provider id: <code>${escapeHtml(meta.provider ?? 'unknown')}</code>, engine `
-        + `<code>${escapeHtml(engine)}</code>. TermsGuard does not operate a server of its own.`;
+        + `<code>${escapeHtml(engine)}</code>. TermsGuard does not operate a server of its own.`}`;
   }
 
   const rows = [
@@ -317,7 +322,7 @@ function renderEvidence(evidence) {
     <div class="evidence">
       <h5>Evidence from the document</h5>
       <ul class="evidence-list">
-        ${quotes.map((quote) => `<li><blockquote>${escapeHtml(clampText(quote, 300))}</blockquote></li>`).join('')}
+        ${quotes.map((item) => { const quote = typeof item === 'string' ? item : item.quote; const source = typeof item === 'object' && Number.isInteger(item.start) ? `Analyzed-text span ${item.start}-${item.end} (${item.quality}); verify against the original page.` : 'Source span unverified'; return `<li><blockquote>${escapeHtml(clampText(quote, 300))}</blockquote><small>${escapeHtml(source)}</small></li>`; }).join('')}
       </ul>
     </div>
   `;
@@ -595,7 +600,8 @@ function appendCategoryExport(lines, analysis) {
         continue;
       }
       lines.push(`  * ${item.label} [${bucket.severity ?? 'Low'}] - ${bucket.detail || 'no detail recorded'}`);
-      for (const quote of (Array.isArray(bucket.evidence) ? bucket.evidence : []).slice(0, 2)) {
+      for (const item of (Array.isArray(bucket.evidence) ? bucket.evidence : []).slice(0, 2)) {
+        const quote = typeof item === 'string' ? item : item.quote;
         lines.push(`      "${quote}"`);
       }
     }

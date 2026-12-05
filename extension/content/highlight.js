@@ -1,5 +1,5 @@
 /**
- * Feature G - Inline annotation of the legal page itself.
+ * Inline annotation of the legal page itself.
  *
  * Given a set of evidence quotes from the analysis, locates the matching text
  * in the page and wraps it with a severity badge:
@@ -27,6 +27,7 @@ function normalizeForMatch(value) {
 }
 
 function isUsableEvidence(quote) {
+  if (quote && typeof quote === 'object') quote = quote.quote;
   const text = String(quote ?? '').trim();
   return text.length >= MIN_EVIDENCE_LENGTH && normalizeForMatch(text).length >= 12;
 }
@@ -42,10 +43,11 @@ export function collectEvidence(analysis, maxMarks = 24) {
   for (const clause of analysis?.clauses ?? []) {
     for (const quote of clause.evidence ?? []) {
       if (!isUsableEvidence(quote)) continue;
-      const key = normalizeForMatch(quote);
+      const text = typeof quote === 'string' ? quote : quote.quote;
+      const key = normalizeForMatch(text);
       if (!key || seen.has(key)) continue;
       seen.add(key);
-      marks.push({ text: quote, severity: clause.severity ?? 'Low', kind: 'clause' });
+      marks.push({ text, evidence: quote, severity: clause.severity ?? 'Low', kind: 'clause' });
       if (marks.length >= maxMarks) return marks;
     }
   }
@@ -54,10 +56,11 @@ export function collectEvidence(analysis, maxMarks = 24) {
     if (!bucket?.present) continue;
     for (const quote of bucket.evidence ?? []) {
       if (!isUsableEvidence(quote)) continue;
-      const key = normalizeForMatch(quote);
+      const text = typeof quote === 'string' ? quote : quote.quote;
+      const key = normalizeForMatch(text);
       if (!key || seen.has(key)) continue;
       seen.add(key);
-      marks.push({ text: quote, severity: bucket.severity ?? 'Low', kind: 'category', categoryId: id });
+      marks.push({ text, evidence: quote, severity: bucket.severity ?? 'Low', kind: 'category', categoryId: id });
       if (marks.length >= maxMarks) return marks;
     }
   }

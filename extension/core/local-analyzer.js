@@ -1,18 +1,19 @@
 /**
- * Feature J — Local, offline analysis.
+ * Local, offline analysis.
  *
  * Runs entirely inside the browser with no network access and no API key.
  * Used for (1) "Local only" privacy mode, where the user forbids any remote
- * call, and (2) automatic fallback when every configured AI provider fails.
+ * call, and (2) automatic fallback when every configured provider fails.
  *
  * It is deliberately transparent: this is keyword/heuristic matching, and the
  * result is tagged engine: 'local' so the UI can label it as such and never
- * pass it off as an AI-generated conclusion.
+ * pass it off as a model-generated conclusion.
  */
 
-import { normalizeWhitespace, clampText, tokenSet, similarity } from './util.js';
+import { clampText, tokenSet, similarity } from './util.js';
 import { CATEGORY_GROUPS, HIGH_IMPACT_CATEGORY_IDS, isCategoryId } from './taxonomy.js';
 import { normalizeAnalysis } from './schema.js';
+import { verifyEvidenceSpan } from './evidence.js';
 
 /** Per-category trigger phrases plus the risk weight of a match. */
 const CATEGORY_DETECTORS = {
@@ -25,7 +26,7 @@ const CATEGORY_DETECTORS = {
   advertising: { weight: 3, phrases: ['advertising', 'ad partners', 'third-party advertising', 'targeted ads', 'ad network', 'marketing purposes'] },
   personalization: { weight: 2, phrases: ['personalize', 'personalized content', 'recommendations', 'customize your experience', 'tailor content'] },
   analytics: { weight: 2, phrases: ['analytics', 'usage statistics', 'measure the performance', 'site analytics', 'telemetry', 'crash reports'] },
-  ai_training: { weight: 5, phrases: ['train our', 'machine learning', 'artificial intelligence', 'ai models', 'training data', 'improve our models', 'large language model', 'automated decision-making'] },
+  ai_training: { weight: 5, phrases: ['train our', 'machine learning', 'artificial intelligence', 'model training', 'training data', 'improve our models', 'large language model', 'automated decision-making'] },
   profiling: { weight: 4, phrases: ['profile', 'profiling', 'create a profile', 'infer', 'user segment', 'behavioural profile', 'behavioral profile', 'characteristics about you'] },
   vendors: { weight: 2, phrases: ['service providers', 'third-party service providers', 'vendors', 'subprocessors', 'sub-processors', 'suppliers'] },
   advertisers: { weight: 3, phrases: ['advertisers', 'advertising partners', 'adtech', 'data broker', 'data brokers'] },
@@ -102,8 +103,8 @@ function detectCategories(text) {
   const categories = {};
   for (const [id, detector] of Object.entries(CATEGORY_DETECTORS)) {
     if (!isCategoryId(id)) continue;
-    const evidence = findEvidence(text, detector.phrases);
-    if (!evidence) continue;
+    const quote = findEvidence(text, detector.phrases);
+    if (!quote) continue;
     const weight = detector.weight + (HIGH_IMPACT_CATEGORY_IDS.includes(id) ? 1 : 0);
     categories[id] = {
       present: true,
@@ -111,8 +112,8 @@ function detectCategories(text) {
       // Quote the policy's own wording rather than a fixed label, so that a
       // change in the actual retention term produces a change in `detail`
       // and is therefore detectable by the diff engine.
-      detail: evidence,
-      evidence: [evidence],
+      detail: quote,
+      evidence: [quote],
     };
   }
   return categories;
@@ -263,7 +264,7 @@ function buildCareAbout(categories) {
  * @returns {object} normalized v2 analysis tagged engine: 'local'
  */
 export function analyzeLocally(rawText, context = {}) {
-  const text = normalizeWhitespace(rawText);
+  const text = String(rawText ?? '').replace(/\s+/g, ' ').trim();
   const categories = detectCategories(text);
   const risk = scoreRisk(categories);
   const clauses = buildClauses(text, categories);
@@ -276,8 +277,14 @@ export function analyzeLocally(rawText, context = {}) {
       score: risk.score,
       rationale: `Local heuristic scan found ${risk.high} high-impact and ${risk.medium} moderate data practices, and ${risk.rightsFound} of 5 user rights referenced.`,
     },
-    categories,
-    clauses,
+    categories: Object.fromEntries(Object.entries(categories).map(([id, bucket]) => [id, {
+      ...bucket,
+      evidence: bucket.evidence.map((quote) => verifyEvidenceSpan(text, { quote })),
+    }])),
+    clauses: clauses.map((clause) => ({
+      ...clause,
+      evidence: clause.evidence.map((quote) => verifyEvidenceSpan(text, { quote })),
+    })),
     keyPoints: Object.entries(categories)
       .sort((a, b) => (b[1].severity === 'High' ? 1 : 0) - (a[1].severity === 'High' ? 1 : 0))
       .slice(0, 10)
@@ -298,6 +305,7 @@ export function analyzeLocally(rawText, context = {}) {
     engine: 'local',
     provider: 'local',
     providerLabel: 'TermsGuard local engine',
+    extraction: context.extraction ?? { complete: true, analyzedChars: text.length, sourceChars: text.length, omittedChars: 0, reason: null },
   });
 }
 

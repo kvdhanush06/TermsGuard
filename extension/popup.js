@@ -333,10 +333,14 @@ function renderChangeBanner() {
 /** (e) The overall summary in plain English. */
 function renderSummary(analysis) {
   const summary = clampText(analysis?.summary ?? '', 1200);
+  const extraction = analysis?.extraction;
+  const coverage = extraction?.complete === false
+    ? `<p class="summary-text" role="status"><strong>Partial analysis.</strong> Analyzed ${Number(extraction.analyzedChars) || 0} of ${Number(extraction.sourceChars) || 0} extracted characters; ${Number(extraction.omittedChars) || 0} were omitted (${escapeHtml(extraction.reason || 'limit reached')}).</p>`
+    : '';
   return section('Summary', { id: 'h-summary' },
-    summary
+    `${coverage}${summary
       ? `<p class="summary-text" data-search="${escapeHtml(summary.toLowerCase())}">${escapeHtml(summary)}</p>`
-      : '<p class="summary-text" data-empty="summary">No summary was produced for this document.</p>');
+      : '<p class="summary-text" data-empty="summary">No summary was produced for this document.</p>'}`);
 }
 
 /**
@@ -456,7 +460,13 @@ function renderClauses(analysis) {
       ? `<div class="clause-field">
            <span class="field-label">Evidence from the document</span>
            <ul class="evidence-list">
-             ${evidence.map((quote) => `<li><blockquote class="clause-quote">${escapeHtml(clampText(quote, 320))}</blockquote></li>`).join('')}
+             ${evidence.map((item) => {
+               const quote = typeof item === 'string' ? item : item.quote;
+               const span = typeof item === 'object' && Number.isInteger(item.start)
+                 ? `<small>Analyzed-text span ${item.start}-${item.end} (${escapeHtml(item.quality)}); verify against the original page.</small>`
+                 : '<small>Source span unverified</small>';
+               return `<li><blockquote class="clause-quote">${escapeHtml(clampText(quote, 320))}</blockquote>${span}</li>`;
+             }).join('')}
            </ul>
          </div>`
       : '';
@@ -645,7 +655,8 @@ function clauseTextBlock(clause) {
   if (clause.plainEnglish) lines.push(`    Plain English: ${clampText(clause.plainEnglish, 300)}`);
   if (clause.whyItMatters) lines.push(`    Why it matters: ${clampText(clause.whyItMatters, 300)}`);
   if (clause.userImpact) lines.push(`    Impact: ${clampText(clause.userImpact, 300)}`);
-  for (const quote of (clause.evidence ?? []).slice(0, 2)) {
+  for (const item of (clause.evidence ?? []).slice(0, 2)) {
+    const quote = typeof item === 'string' ? item : item.quote;
     lines.push(`    Evidence: "${clampText(quote, 240)}"`);
   }
   return lines.join('\n');

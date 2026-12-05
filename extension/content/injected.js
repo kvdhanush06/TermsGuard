@@ -5,7 +5,7 @@
  * content/extract.js and tests/extract.test.mjs.
  */
 (() => {
-  const API_VERSION = 1;
+  const API_VERSION = 2;
   if (globalThis.__termsGuard?.version === API_VERSION) return;
 
   const MAX_TEXT_CHARS = 60000;
@@ -34,7 +34,7 @@
     if (!source) return '';
     const clone = source.cloneNode(true);
     for (const node of clone.querySelectorAll(NOISE_SELECTOR)) node.remove();
-    return String(clone.textContent ?? clone.innerText ?? '').replace(/\s+/g, ' ').trim();
+    return String(clone.textContent ?? clone.innerText ?? '');
   }
 
   function isLegalDocument(text, url) {
@@ -66,7 +66,7 @@
     const output = [];
     const seen = new Set();
     const add = (text, severity) => {
-      const quote = typeof text === 'string' ? text.trim() : '';
+      const quote = typeof text === 'string' ? text.trim() : (typeof text?.quote === 'string' ? text.quote.trim() : '');
       if (quote.length < 25 || seen.has(quote.toLowerCase()) || output.length >= 24) return;
       seen.add(quote.toLowerCase());
       output.push({ quote, severity: severity || 'Low' });
@@ -166,13 +166,21 @@
 
   async function analyzeCurrentPage() {
     const url = window.location.href;
-    const text = extractText();
+    const sourceText = extractText();
+    const text = sourceText.replace(/\s+/g, ' ').trim();
     if (!isLegalDocument(text, url)) return { ok: false, skipped: 'no-legal-signal' };
     const response = await sendMessage({
       action: 'analyze',
-      text: text.slice(0, MAX_TEXT_CHARS),
+      text,
       url,
       title: String(document.title ?? '').slice(0, 500),
+      extraction: {
+        complete: sourceText.length <= MAX_TEXT_CHARS,
+        analyzedChars: Math.min(text.length, MAX_TEXT_CHARS),
+        sourceChars: sourceText.length,
+        omittedChars: Math.max(0, text.length - MAX_TEXT_CHARS),
+        reason: sourceText.length > MAX_TEXT_CHARS ? 'character-limit' : null,
+      },
     });
     if (!response?.ok || !response.analysis) return response ?? { ok: false, error: 'NO_RESPONSE' };
 
