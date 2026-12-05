@@ -139,12 +139,12 @@ export async function analyzeDocument({ text, url, title, extraction }) {
   const pruned = pruneStore(store, undefined, settings.retentionDays);
   await saveHistoryStore(pruned.store);
 
-  if (settings.notifyOnHighRisk && analysis.risk.level === 'High') {
-    notify(`risk-${entry.capturedAt}`, 'TermsGuard: high-risk terms',
+  if (!unchanged && settings.notifyOnHighRisk && analysis.risk.level === 'High') {
+    notify(`risk-${analysis.meta.contentHash.slice(0, 32)}`, 'TermsGuard: high-risk terms',
       `${host}: ${analysis.risk.rationale || 'This document contains concerning terms.'}`);
   }
-  if (settings.notifyOnChange && diff && diff.changed && !isNew) {
-    notify(`change-${entry.capturedAt}`, 'TermsGuard: policy changed', describeChange(diff, host));
+  if (!unchanged && settings.notifyOnChange && diff && diff.changed && !isNew) {
+    notify(`change-${analysis.meta.contentHash.slice(0, 32)}`, 'TermsGuard: policy changed', describeChange(diff, host));
   }
 
   return {

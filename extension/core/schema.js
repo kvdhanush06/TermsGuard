@@ -118,7 +118,7 @@ export function emptyAnalysis(overrides = {}) {
   };
 }
 
-function normalizeEvidence(rawEvidence, sourceText) {
+function normalizeEvidence(rawEvidence, sourceText, preserveStored = false) {
   if (!Array.isArray(rawEvidence)) return [];
   const out = [];
   for (const item of rawEvidence.slice(0, MAX_EVIDENCE)) {
@@ -130,20 +130,26 @@ function normalizeEvidence(rawEvidence, sourceText) {
       end: typeof item === 'object' ? item.end : undefined,
     }) : null;
     if (sourceText && !verified?.valid) continue;
+    const storedValid = preserveStored && typeof item === 'object'
+      && Number.isInteger(item.start) && Number.isInteger(item.end) && item.end > item.start
+      && /^[a-f0-9]{64}$/i.test(item.sourceHash ?? '')
+      && String(item.quality ?? '').includes('analyzed-text');
     out.push(verified?.valid
       ? { quote: verified.quote, start: verified.start, end: verified.end, sourceHash: verified.sourceHash, quality: verified.quality }
+      : storedValid
+        ? { quote: asString(quote, 300), start: item.start, end: item.end, sourceHash: item.sourceHash, quality: item.quality }
       : { quote: asString(quote, 300), start: null, end: null, sourceHash: '', quality: 'unverified' });
   }
   return out;
 }
 
-function normalizeCategories(raw, sourceText) {
+function normalizeCategories(raw, sourceText, preserveStored) {
   const out = emptyCategories();
   if (!raw || typeof raw !== 'object') return out;
 
   const consider = (id, entry) => {
     if (!isCategoryId(id) || !entry || typeof entry !== 'object') return;
-    const evidence = normalizeEvidence(entry.evidence, sourceText);
+    const evidence = normalizeEvidence(entry.evidence, sourceText, preserveStored);
     const detail = asString(entry.detail, MAX_DETAIL_CHARS);
     const present = entry.present === true
       || (entry.present === undefined && Boolean(detail || evidence.length));
@@ -172,7 +178,7 @@ function normalizeCategories(raw, sourceText) {
   return out;
 }
 
-function normalizeClauses(raw, sourceText) {
+function normalizeClauses(raw, sourceText, preserveStored) {
   if (!Array.isArray(raw)) return [];
   const out = [];
   for (const entry of raw) {
@@ -187,7 +193,7 @@ function normalizeClauses(raw, sourceText) {
       whyItMatters: asString(entry.whyItMatters, MAX_DETAIL_CHARS),
       userImpact: asString(entry.userImpact, MAX_DETAIL_CHARS),
       severity: asSeverity(entry.severity, 'Low'),
-      evidence: normalizeEvidence(entry.evidence, sourceText),
+      evidence: normalizeEvidence(entry.evidence, sourceText, preserveStored),
     });
     if (out.length >= MAX_CLAUSES) break;
   }
@@ -268,8 +274,8 @@ export function normalizeAnalysis(raw, context = {}) {
 
   base.summary = asString(source.summary, MAX_SUMMARY_CHARS);
   base.careAbout = normalizeCareAbout(source.careAbout);
-  base.categories = normalizeCategories(source.categories, text);
-  base.clauses = normalizeClauses(source.clauses, text);
+  base.categories = normalizeCategories(source.categories, text, context.preserveStoredEvidence === true);
+  base.clauses = normalizeClauses(source.clauses, text, context.preserveStoredEvidence === true);
   // Accept both camelCase (v2) and snake_case (v1 / model-drift) spellings.
   base.keyPoints = asStringArray(source.keyPoints ?? source.key_points, MAX_LIST_ITEMS, 400);
   base.redFlags = asStringArray(source.redFlags ?? source.red_flags, MAX_LIST_ITEMS, 400);
@@ -304,7 +310,7 @@ export function normalizeAnalysis(raw, context = {}) {
 export function migrateLegacyAnalysis(raw, context = {}) {
   if (!raw || typeof raw !== 'object') return null;
   if (raw.schemaVersion === SCHEMA_VERSION) {
-    const migrated = normalizeAnalysis(raw, context);
+    const migrated = normalizeAnalysis(raw, { ...context, preserveStoredEvidence: true });
     if (!context.contentHash && typeof raw.meta?.contentHash === 'string') {
       migrated.meta.contentHash = raw.meta.contentHash;
       migrated.meta.fingerprintAlgorithm = fingerprintAlgorithm(raw.meta.contentHash);

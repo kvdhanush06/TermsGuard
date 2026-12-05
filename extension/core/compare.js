@@ -1,8 +1,8 @@
 /**
- * Feature H - Comparison mode.
+ * Comparison mode.
  *
- * Compares two services (A vs B) across the dimensions that matter to a
- * normal user:
+ * Compares two services (A vs B) across the dimensions that matter to a normal
+ * user:
  *
  *   data collection | retention | sharing | advertising | AI training | user rights
  *
@@ -31,18 +31,38 @@ export const COMPARE_DIMENSIONS = Object.freeze([
 /** User rights are inverted: offering more is better. */
 const INVERTED = new Set(['user_rights']);
 
+function hasVerifiedEvidence(items) {
+  return items.some((item) => (item.evidence ?? []).some((evidence) => (
+    evidence && typeof evidence === 'object'
+    && Number.isInteger(evidence.start)
+    && Number.isInteger(evidence.end)
+    && evidence.end > evidence.start
+    && /^[a-f0-9]{64}$/i.test(evidence.sourceHash ?? '')
+    && String(evidence.quality ?? '').includes('analyzed-text')
+  )));
+}
+
 /** Normalizes an analysis, trust profile or {analysis} wrapper into a side. */
 export function analyzeSide(side) {
   if (side?.analysis?.categories) return analyzeSide(side.analysis);
 
   if (side?.categories) {
+    const extraction = side.extraction ?? side.analysis?.extraction ?? (() => {
+      const documents = Object.values(side.documents ?? {});
+      const scanned = documents.filter((document) => document.extraction?.complete === true);
+      return scanned.length ? {
+        complete: true,
+        sourceChars: scanned.reduce((sum, document) => sum + Number(document.extraction.sourceChars || 0), 0),
+      } : null;
+    })();
     const present = Object.entries(side.categories)
-      .filter(([, b]) => b?.present)
+      .filter(([id, b]) => b?.present === true || b?.id === id)
       .map(([id, b]) => ({
         id,
         label: categoryLabel(id),
         severity: b.severity ?? 'Low',
         detail: b.detail ?? '',
+        evidence: b.evidence ?? [],
       }));
     // A bare analysis has no `host` field, so derive the label from meta.url.
     const url = side.url ?? side.meta?.url ?? null;
@@ -51,11 +71,15 @@ export function analyzeSide(side) {
       url,
       risk: side.overallRisk ?? side.risk?.level ?? null,
       known: true,
+      coverageKnown: extraction?.complete === true
+        && Number(extraction.sourceChars) > 0
+        && hasVerifiedEvidence(present),
       present,
+      extraction,
       clauses: side.clauses ?? [],
     };
   }
-  return { label: 'Unknown service', url: null, risk: null, known: false, present: [], clauses: [] };
+  return { label: 'Unknown service', url: null, risk: null, known: false, coverageKnown: false, extraction: null, present: [], clauses: [] };
 }
 
 function dimensionFor(side, dimension) {
@@ -67,7 +91,8 @@ function dimensionFor(side, dimension) {
   return {
     // A side with no data at all is "unknown", not "clean". `present` is false
     // and coverage is 0, but the judge must not award it a win.
-    known: side.known !== false,
+    known: side.known !== false && side.coverageKnown === true
+      && items.every((item) => hasVerifiedEvidence([item])),
     coverage: isInverted ? ids.size : items.length,
     total: dimension.categoryIds.length,
     items,
@@ -133,7 +158,9 @@ export function compareServices(sideA, sideB) {
 
   let aWins = 0;
   let bWins = 0;
+  let decidable = 0;
   for (const dimension of dimensions) {
+    if (dimension.verdict !== 'unknown') decidable += 1;
     if (dimension.verdict === 'a') aWins += 1;
     else if (dimension.verdict === 'b') bWins += 1;
   }
@@ -142,7 +169,7 @@ export function compareServices(sideA, sideB) {
     a: { label: a.label, url: a.url, risk: a.risk },
     b: { label: b.label, url: b.url, risk: b.risk },
     dimensions,
-    overall: aWins === bWins ? 'tie' : (aWins > bWins ? 'a' : 'b'),
+    overall: decidable === 0 ? 'unknown' : aWins === bWins ? 'tie' : (aWins > bWins ? 'a' : 'b'),
     score: { a: aWins, b: bWins, total: dimensions.length },
   };
 }
@@ -154,12 +181,16 @@ export function comparisonToText(comparison) {
     '',
   ];
   for (const dimension of comparison.dimensions) {
-    const verdict = dimension.verdict === 'similar'
+    const verdict = dimension.verdict === 'unknown'
+      ? 'Unknown: not enough complete source evidence'
+      : dimension.verdict === 'similar'
       ? 'Similar'
       : dimension.verdict === 'a' ? `${comparison.a.label} better` : `${comparison.b.label} better`;
     lines.push(`${dimension.label}: ${dimension.a.summary} vs ${dimension.b.summary} — ${verdict}`);
   }
-  const overall = comparison.overall === 'tie'
+  const overall = comparison.overall === 'unknown'
+    ? 'Overall: unknown (not enough complete source evidence)'
+    : comparison.overall === 'tie'
     ? 'Overall: tie'
     : `Overall: ${comparison.overall === 'a' ? comparison.a.label : comparison.b.label} is more privacy-friendly on these dimensions`;
   lines.push('', overall);

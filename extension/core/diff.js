@@ -1,20 +1,22 @@
 /**
- * Feature C - Policy comparison.
+ * Compare two analyses and describe what changed.
  *
- * Diffs two normalized analyses and classifies every difference by
- * significance, producing the "12 changes detected / 3 significant /
- * 5 moderate / 4 minor" summary the product requires.
+ * Given two normalized analyses, classifies every difference by significance
+ * and produces the summary the product shows: "X changes detected, Y
+ * significant, Z moderate, W minor".
  *
  * Significance rules:
- *   significant - a user right was removed, a high-impact data practice was
- *                added, overall risk worsened, or sharing got materially broader
- *   moderate    - a data practice appeared or disappeared, or wording changed
+ *   significant - a user right disappeared, a high-impact data practice was
+ *                added, overall risk got worse, or data sharing got materially
+ *                broader
+ *   moderate    - a data practice appeared or vanished, or the wording changed
  *                substantially without changing the obligation
  *   minor       - cosmetic, reworded, or severity-only movement
  */
 
 import { CATEGORY_IDS, categoryLabel, groupOfCategory, HIGH_IMPACT_CATEGORY_IDS, RIGHT_CATEGORY_IDS } from './taxonomy.js';
 import { similarity, tokenSet, sortBySeverity, clampText } from './util.js';
+import { sha256Hex } from './hash.js';
 
 export const SIGNIFICANCE = Object.freeze(['significant', 'moderate', 'minor']);
 const SEVERITY_WEIGHT = { High: 3, Medium: 2, Low: 1 };
@@ -334,6 +336,18 @@ export function diffAnalyses(oldAnalysis, newAnalysis) {
   }
 
   const total = unique.length;
+  for (const change of unique) {
+    const beforeEvidence = Array.isArray(change.before?.evidence) ? change.before.evidence : [];
+    const afterEvidence = Array.isArray(change.after?.evidence) ? change.after.evidence : [];
+    change.sourceEvidence = {
+      before: beforeEvidence.slice(0, 4),
+      after: afterEvidence.slice(0, 4),
+    };
+    change.changeId = sha256Hex([
+      oldAnalysis.meta?.contentHash ?? '', newAnalysis.meta?.contentHash ?? '',
+      change.kind, change.label, change.direction, change.detail,
+    ].join('|')).slice(0, 24);
+  }
   const order = { Low: 1, Medium: 2, High: 3 };
   const riskDelta = (order[newAnalysis.risk?.level] ?? 2) - (order[oldAnalysis.risk?.level] ?? 2);
 

@@ -1,5 +1,5 @@
 /**
- * Feature E - Website trust profile.
+ * Website trust profile.
  *
  * Aggregates every analysis TermsGuard holds for one website into a single
  * profile:
@@ -77,7 +77,8 @@ export function buildTrustProfile(store, host, trackers = null) {
           effectiveDate: analysis.meta?.effectiveDate ?? null,
           contentHash: analysis.meta?.contentHash ?? '',
           analyzedAt: analysis.meta?.analyzedAt ?? entry.capturedAt,
-          engine: analysis.meta?.engine ?? 'ai',
+          engine: analysis.meta?.engine ?? 'remote',
+          extraction: analysis.extraction ?? null,
         };
       }
 
