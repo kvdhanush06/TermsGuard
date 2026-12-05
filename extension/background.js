@@ -20,7 +20,7 @@ import { buildTrustProfile, listTrustProfiles } from './core/trust.js';
 import { describeChange } from './core/diff.js';
 import {
   getSettings, saveSettings, getHistoryStore, saveHistoryStore,
-  deleteAllData, deleteUrl, getStorageFootprint,
+  deleteAllData, deleteUrl, getStorageFootprint, exportLocalData,
 } from './core/storage.js';
 import { contentHash, detectDocType, detectVersion, detectEffectiveDate } from './core/hash.js';
 import { isValidAnalysis } from './core/schema.js';
@@ -227,6 +227,10 @@ const handlers = {
   /** Data footprint for the privacy panel. */
   async getStorageFootprint() {
     return { ok: true, ...(await getStorageFootprint()) };
+  },
+
+  async exportLocalData() {
+    return { ok: true, data: await exportLocalData() };
   },
 
   async deleteSite({ url }) {

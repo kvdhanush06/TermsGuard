@@ -9,6 +9,7 @@
 
 import { migrateLegacyAnalysis } from './schema.js';
 import { diffAnalyses } from './diff.js';
+import { sanitizeStoredUrl } from './util.js';
 
 export const STORAGE_KEY = 'policyHistory';
 export const MAX_VERSIONS_PER_URL = 25;
@@ -20,15 +21,7 @@ export const MAX_TRACKED_URLS = 200;
  * separately would fragment the history and defeat change detection.
  */
 export function historyKey(url) {
-  try {
-    const parsed = new URL(url);
-    parsed.hash = '';
-    parsed.search = '';
-    const path = parsed.pathname.replace(/\/+$/, '');
-    return `${parsed.origin}${path}`;
-  } catch {
-    return String(url ?? '').split('#')[0].split('?')[0];
-  }
+  return sanitizeStoredUrl(url);
 }
 
 function sortVersions(versions) {
@@ -71,42 +64,47 @@ export function toTimelineEntry(entry) {
  * @param {number} [now]
  */
 export function recordVersion(store, analysis, now = Date.now()) {
-  const key = historyKey(analysis?.meta?.url);
+  const sourceUrl = sanitizeStoredUrl(analysis?.meta?.url);
+  const key = historyKey(sourceUrl);
   if (!key || !analysis) return { entry: null, diff: null, isNew: true };
+  const safeAnalysis = {
+    ...analysis,
+    meta: { ...analysis.meta, url: sourceUrl },
+  };
 
   const record = store[key] && Array.isArray(store[key].versions) ? store[key] : { versions: [] };
   record.versions = sortVersions(record.versions);
   const previous = record.versions[0] ?? null;
-  const hash = analysis.meta?.contentHash ?? '';
+  const hash = safeAnalysis.meta?.contentHash ?? '';
 
   // Same fingerprint already stored: nothing new to record.
   if (previous && previous.hash === hash) {
     return {
       entry: previous,
-      diff: diffAnalyses(previous.analysis, analysis),
+      diff: diffAnalyses(previous.analysis, safeAnalysis),
       isNew: false,
       unchanged: true,
     };
   }
 
-  const diff = previous ? diffAnalyses(previous.analysis, analysis) : null;
+  const diff = previous ? diffAnalyses(previous.analysis, safeAnalysis) : null;
 
   const entry = {
     capturedAt: now,
     hash,
-    url: analysis.meta?.url ?? key,
-    title: analysis.meta?.title ?? '',
-    version: analysis.meta?.version ?? null,
-    effectiveDate: analysis.meta?.effectiveDate ?? null,
-    analysis,
+    url: sourceUrl,
+    title: safeAnalysis.meta?.title ?? '',
+    version: safeAnalysis.meta?.version ?? null,
+    effectiveDate: safeAnalysis.meta?.effectiveDate ?? null,
+    analysis: safeAnalysis,
     changeCount: diff?.totalChanges ?? 0,
     changeCounts: diff?.counts ?? { significant: 0, moderate: 0, minor: 0 },
     isFirst: !previous,
   };
 
   record.versions.unshift(entry);
-  record.url = analysis.meta?.url ?? key;
-  record.title = analysis.meta?.title ?? '';
+  record.url = sourceUrl;
+  record.title = safeAnalysis.meta?.title ?? '';
   if (record.versions.length > MAX_VERSIONS_PER_URL) {
     record.versions.length = MAX_VERSIONS_PER_URL;
   }
@@ -192,6 +190,8 @@ export function sanitizeStore(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
   for (const [key, record] of Object.entries(raw)) {
     if (!record || typeof record !== 'object' || !Array.isArray(record.versions)) continue;
+    const safeKey = sanitizeStoredUrl(key);
+    if (!safeKey) continue;
     const versions = record.versions
       .map((entry) => {
         const stored = entry?.analysis;
@@ -202,8 +202,9 @@ export function sanitizeStore(raw) {
         // so a hash, version or effective date cannot be recomputed, and
         // silently blanking them would break change detection on every read.
         const meta = stored.meta ?? {};
+        const safeUrl = sanitizeStoredUrl(entry.url ?? stored.meta?.url ?? key) || safeKey;
         const analysis = migrateLegacyAnalysis(stored, {
-          url: entry.url ?? stored.meta?.url ?? key,
+          url: safeUrl,
           title: meta.title ?? entry.title ?? '',
           host: meta.host,
           docType: meta.docType,
@@ -225,7 +226,15 @@ export function sanitizeStore(raw) {
       })
       .filter(Boolean);
     if (versions.length === 0) continue;
-    out[key] = { ...record, versions: sortVersions(versions) };
+    const normalizedVersions = versions.map((entry) => ({ ...entry, url: safeKey,
+      analysis: { ...entry.analysis, meta: { ...entry.analysis.meta, url: safeKey } },
+    }));
+    const existing = out[safeKey];
+    out[safeKey] = {
+      ...record,
+      url: safeKey,
+      versions: sortVersions([...(existing?.versions ?? []), ...normalizedVersions]).slice(0, MAX_VERSIONS_PER_URL),
+    };
   }
   return out;
 }

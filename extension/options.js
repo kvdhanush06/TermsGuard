@@ -186,6 +186,22 @@ async function init() {
 
   await refreshFootprint();
 
+  el('export-data').addEventListener('click', async () => {
+    const response = await sendMessage({ action: 'exportLocalData' });
+    if (!response?.ok || !response.data) {
+      setStatus('Could not export local data. Try reloading the extension.', 'error');
+      return;
+    }
+    const blob = new Blob([JSON.stringify(response.data, null, 2)], { type: 'application/json' });
+    const objectUrl = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = objectUrl;
+    link.download = `termsguard-export-${new Date().toISOString().slice(0, 10)}.json`;
+    link.click();
+    URL.revokeObjectURL(objectUrl);
+    setStatus('Local data export downloaded. API keys were excluded.', 'ok');
+  });
+
   // --- Provider list interactions ---
   el('provider-list').addEventListener('click', (event) => {
     const button = event.target.closest('button[data-act]');

@@ -13,8 +13,8 @@
  * documented call.
  */
 
-import { sanitizeStore, STORAGE_KEY } from './history.js';
-import { hostOf, isHttpUrl } from './util.js';
+import { sanitizeStore, STORAGE_KEY, pruneStore } from './history.js';
+import { hostOf, isHttpUrl, sanitizeStoredUrl } from './util.js';
 
 export const SETTINGS_KEY = 'settings';
 export const THEME_KEY = 'prefs';
@@ -99,7 +99,13 @@ export function sanitizeSettings(raw) {
 export async function getHistoryStore() {
   try {
     const stored = await storageGet(STORAGE_KEY);
-    return sanitizeStore(stored?.[STORAGE_KEY]);
+    const repaired = sanitizeStore(stored?.[STORAGE_KEY]);
+    const settings = await getSettings();
+    const pruned = pruneStore(repaired, undefined, settings.retentionDays);
+    if (JSON.stringify(pruned.store) !== JSON.stringify(stored?.[STORAGE_KEY] ?? {})) {
+      await saveHistoryStore(pruned.store);
+    }
+    return pruned.store;
   } catch {
     return {};
   }
@@ -110,12 +116,7 @@ export async function saveHistoryStore(store) {
 }
 
 function canonicalPath(url) {
-  try {
-    const parsed = new URL(url);
-    return `${parsed.origin}${parsed.pathname.replace(/\/+$/, '')}`;
-  } catch {
-    return String(url ?? '');
-  }
+  return sanitizeStoredUrl(url);
 }
 
 /** Latest analysis for a URL, or null when the URL was never analyzed. */
@@ -134,7 +135,7 @@ export async function getAllAnalyses() {
     for (const entry of record.versions ?? []) {
       if (!entry.analysis) continue;
       out.push({
-        url: entry.analysis.meta?.url ?? record.url,
+        url: sanitizeStoredUrl(entry.analysis.meta?.url ?? record.url),
         title: entry.analysis.meta?.title ?? record.title ?? '',
         host: hostOf(entry.analysis.meta?.url ?? record.url),
         capturedAt: entry.capturedAt,
@@ -155,6 +156,31 @@ export async function deleteUrl(url) {
   delete store[key];
   await saveHistoryStore(store);
   return true;
+}
+
+/** A portable local export with credentials stripped from every source URL. */
+export async function exportLocalData() {
+  const history = await getHistoryStore();
+  const settings = await getSettings();
+  const safeHistory = {};
+  for (const [key, record] of Object.entries(history)) {
+    const safeKey = sanitizeStoredUrl(key);
+    if (!safeKey) continue;
+    safeHistory[safeKey] = {
+      ...record,
+      url: sanitizeStoredUrl(record.url ?? key),
+      versions: record.versions.map((entry) => ({
+        ...entry,
+        url: sanitizeStoredUrl(entry.url ?? key),
+        analysis: entry.analysis ? {
+          ...entry.analysis,
+          meta: { ...entry.analysis.meta, url: sanitizeStoredUrl(entry.analysis.meta?.url ?? key) },
+        } : null,
+      })),
+    };
+  }
+  const { apiKeys: _keys, ...safeSettings } = settings;
+  return { schemaVersion: 1, exportedAt: Date.now(), history: safeHistory, settings: safeSettings };
 }
 
 /**  * Removes every trace of stored data, including the legacy v1 keys

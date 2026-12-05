@@ -1,6 +1,8 @@
 /**
- * Shared helpers for TermsGuard analysis modules.
- * No network, no storage, no DOM — safe to import anywhere.
+ * Shared helpers used by the TermsGuard analysis modules.
+ *
+ * Pure functions with no network, storage, or DOM side effects, so they are
+ * safe to import in content scripts, background workers, and pages.
  */
 
 export const SCHEMA_VERSION = 2;
@@ -51,8 +53,11 @@ export function safeJsonParse(value, fallback = null) {
 }
 
 /**
- * Model responses frequently wrap JSON in prose or code fences. This pulls the
- * first balanced top-level object out of a string without a full parser.
+ * Extracts the first balanced top-level JSON object from a string.
+ *
+ * Provider responses frequently wrap JSON in prose or code fences, so a full
+ * parser is not reliable. This pulls out the first object it can find without
+ * one.
  */
 export function extractJsonObject(text) {
   if (typeof text !== 'string' || !text.trim()) return null;
@@ -108,6 +113,22 @@ export function isHttpUrl(value) {
       && url.username === '' && url.password === '';
   } catch {
     return false;
+  }
+}
+
+/** Removes credentials and potentially sensitive query/fragment data. */
+export function sanitizeStoredUrl(value) {
+  try {
+    const parsed = new URL(String(value ?? ''));
+    if (!['http:', 'https:'].includes(parsed.protocol)) return '';
+    parsed.username = '';
+    parsed.password = '';
+    parsed.search = '';
+    parsed.hash = '';
+    parsed.pathname = parsed.pathname.replace(/\/{2,}/g, '/').replace(/\/$/, '') || '/';
+    return parsed.toString().replace(/\/$/, parsed.pathname === '/' ? '/' : '');
+  } catch {
+    return '';
   }
 }
 
