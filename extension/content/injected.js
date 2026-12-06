@@ -2,7 +2,7 @@
  * Self-contained active-tab entry point. This classic script is injected only
  * after the user presses “Analyse this page now”; it has no load-time reads or
  * network/storage effects. Keep URL and body detection aligned with
- * content/extract.js and tests/extract.test.mjs.
+ * content/extract.js.
  */
 (() => {
   const API_VERSION = 2;
