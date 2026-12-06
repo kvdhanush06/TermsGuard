@@ -18,7 +18,7 @@
   </header>
   <main class="analyzer-shell">
     <h1>Analyze a public policy URL</h1>
-    <p>Enter a public HTTP or HTTPS policy page. The URL is sent to the scan service shown below. The server fetches the page and returns a structured analysis; browser tracker signals are unavailable to server-side scans. Do not submit private or access-controlled pages.</p>
+    <p>Enter a public HTTP or HTTPS policy page. The URL is sent to the scan service shown below. The server fetches the page, analyzes its policy text, and reports static script, embed, form, and same-site policy-link references found in the HTML. It does not execute page code, submit forms, or observe browser cookies, storage, or runtime requests. Do not submit private or access-controlled pages.</p>
     <form id="scan-form">
       <label for="service-url">TermsGuard scan service</label>
       <input id="service-url" type="url" value="http://127.0.0.1:8787" autocomplete="url" required>

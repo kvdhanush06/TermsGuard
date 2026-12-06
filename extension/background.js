@@ -60,6 +60,17 @@ export function isAuthorizedAnalyzeSender(sender, message) {
   return isHttpUrl(sender.url);
 }
 
+/** Privileged UI actions only originate in an extension-owned top-level page. */
+export function isAuthorizedExtensionUiSender(sender) {
+  if (!sender || sender.id !== chrome.runtime.id || sender.frameId !== 0 || typeof sender.url !== 'string') return false;
+  try {
+    const url = new URL(sender.url);
+    return url.protocol === 'chrome-extension:' || url.protocol === 'moz-extension:';
+  } catch {
+    return false;
+  }
+}
+
 /** Sliding-window rate limit. Stops a redirect loop from hammering a provider. */
 function rateLimited() {
   const now = Date.now();
@@ -276,7 +287,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return false;
   }
 
+  const contentSettingsRead = action === 'getSettings'
+    && sender?.id === chrome.runtime.id
+    && sender?.frameId === 0
+    && typeof sender?.url === 'string'
+    && /^https?:/i.test(sender.url);
   if (action === 'analyze' && !isAuthorizedAnalyzeSender(sender, message)) {
+    sendResponse({ ok: false, error: 'INVALID_SENDER' });
+    return false;
+  }
+  if (action !== 'analyze' && !isAuthorizedExtensionUiSender(sender) && !contentSettingsRead) {
     sendResponse({ ok: false, error: 'INVALID_SENDER' });
     return false;
   }

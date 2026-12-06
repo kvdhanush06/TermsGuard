@@ -23,6 +23,8 @@ export const MAX_TRACKED_URLS = 200;
  */
 export function historyKey(url) {
   return sanitizeStoredUrl(url);
+}
+
 function sortVersions(versions) {
   return [...versions].sort((a, b) => (b.capturedAt ?? 0) - (a.capturedAt ?? 0));
 }

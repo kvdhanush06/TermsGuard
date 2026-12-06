@@ -52,12 +52,14 @@ export function isPublicAddress(address) {
   // Publicly routable IPv6 global unicast only; exclude protocol-assignment and documentation blocks.
   const global = (w[0] & 0xe000) === 0x2000;
   const doc = w[0] === 0x2001 && w[1] === 0x0db8;
+  // RFC 9637 reserves 3fff::/20 for documentation; it is inside 2000::/3.
+  const documentation3fff = w[0] === 0x3fff && (w[1] & 0xf000) === 0;
   const special2001 = w[0] === 0x2001 && (w[1] === 0 || w[1] === 2 || w[1] === 0x10);
   const sixToFour = w[0] === 0x2002;
   const benchmark = w[0] === 0x2001 && w[1] === 0x0002;
   const mapped = w.slice(0,5).every(n => n === 0) && w[5] === 0xffff;
   const orchid = w[0] === 0x2001 && w[1] === 0x20;
-  return global && !doc && !special2001 && !sixToFour && !benchmark && !mapped && !orchid;
+  return global && !doc && !documentation3fff && !special2001 && !sixToFour && !benchmark && !mapped && !orchid;
 }
 
 export function validateTargetUrl(input) {
@@ -151,6 +153,89 @@ export function extractDocument(body, contentType, maxChars = 60_000) {
   return { title, text, extraction: { complete, analyzedChars: text.length, sourceChars: full.length, omittedChars: full.length - text.length, reason: complete ? null : 'character_limit' } };
 }
 
+function parseAttributes(tag) {
+  const attrs = {};
+  const source = tag.replace(/^<\w+/, '').replace(/\/?\s*>$/, '');
+  const pattern = /([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
+  let match;
+  while ((match = pattern.exec(source))) attrs[match[1].toLowerCase()] = decodeEntities(match[2] ?? match[3] ?? match[4] ?? '');
+  return attrs;
+}
+function safeReference(value, base) {
+  try {
+    const url = new URL(value, base);
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return null;
+    url.search = ''; url.hash = '';
+    return url;
+  } catch { return null; }
+}
+function knownScriptClass(host) {
+  const rules = [
+    [/^(?:www\.)?googletagmanager\.com$|^(?:www\.)?google-analytics\.com$/, 'analytics'],
+    [/^connect\.facebook\.net$|^www\.facebook\.com$/, 'advertising/social'],
+    [/^(?:static|script)\.hotjar\.com$/, 'analytics/session replay'],
+    [/^(?:cdn\.)?segment\.com$/, 'analytics'],
+    [/^(?:cdn\.)?mixpanel\.com$/, 'analytics'],
+  ];
+  return rules.find(([pattern]) => pattern.test(host))?.[1] ?? 'unclassified third-party script';
+}
+
+/** Inspects references in static markup only. It never executes scripts or submits forms. */
+export function inspectPageSurface(html, pageUrl) {
+  const base = new URL(pageUrl);
+  const markup = String(html ?? '').slice(0, 1_500_000);
+  const scripts = []; const embeds = []; const policyLinks = [];
+  const externalScripts = new Set(); const externalEmbeds = new Set();
+  const linkTags = markup.match(/<(?:script|iframe|frame|embed|object|img|source|video|audio)\b[^>]*>/gi) || [];
+  for (const tag of linkTags) {
+    const kind = /^<(\w+)/.exec(tag)?.[1]?.toLowerCase();
+    const attrs = parseAttributes(tag);
+    const raw = kind === 'script' ? attrs.src : (attrs.src || attrs.data);
+    if (!raw || (kind !== 'script' && !['iframe','frame','embed','object'].includes(kind))) continue;
+    const url = safeReference(raw, base.href);
+    if (!url || url.origin === base.origin) continue;
+    const host = url.hostname.toLowerCase();
+    if (kind === 'script') externalScripts.add(host);
+    else externalEmbeds.add(host);
+  }
+  for (const host of [...externalScripts].slice(0, 25)) scripts.push({ host, classification: knownScriptClass(host) });
+  for (const host of [...externalEmbeds].slice(0, 25)) embeds.push({ host });
+  const forms = markup.match(/<form\b[^>]*>[\s\S]*?<\/form\s*>/gi) || [];
+  const fieldKinds = new Set(); const externalActionHosts = new Set();
+  for (const form of forms.slice(0, 20)) {
+    const open = /^<form\b[^>]*>/i.exec(form)?.[0] || '<form>';
+    const attrs = parseAttributes(open); const action = safeReference(attrs.action || base.href, base.href);
+    if (action && action.origin !== base.origin) externalActionHosts.add(action.hostname.toLowerCase());
+    for (const input of form.matchAll(/<(?:input|select|textarea)\b[^>]*>/gi)) {
+      const field = parseAttributes(input[0]); const type = (field.type || '').toLowerCase();
+      if (type === 'email') fieldKinds.add('email');
+      else if (type === 'tel') fieldKinds.add('phone');
+      else if (type === 'password') fieldKinds.add('password');
+      else if (/card|payment|cvv/.test(`${field.name || ''} ${field.id || ''}`.toLowerCase())) fieldKinds.add('payment');
+      else if (/name|birth|address|identity/.test(`${field.name || ''} ${field.id || ''}`.toLowerCase())) fieldKinds.add('identity');
+      else fieldKinds.add('other');
+    }
+  }
+  for (const anchor of markup.matchAll(/<a\b[^>]*>[\s\S]*?<\/a\s*>/gi)) {
+    if (policyLinks.length >= 20) break;
+    const attrs = parseAttributes(/^<a\b[^>]*>/i.exec(anchor[0])?.[0] || '<a>');
+    const label = decodeEntities(anchor[0].replace(/^<a\b[^>]*>|<\/a\s*>$/gi, '').replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim().slice(0, 100);
+    if (!/privacy|terms|cookie|data.?policy|legal/i.test(`${attrs.href || ''} ${label}`)) continue;
+    const url = safeReference(attrs.href || '', base.href);
+    if (!url || url.origin !== base.origin) continue;
+    const href = safeUrl(url);
+    if (!policyLinks.some((item) => item.href === href)) policyLinks.push({ href, label: label || 'Policy link' });
+  }
+  return {
+    coverage: 'static-html-only',
+    thirdPartyScripts: scripts,
+    embeds,
+    forms: { count: forms.length, sampled: Math.min(forms.length, 20), externalActions: externalActionHosts.size, externalActionHosts: [...externalActionHosts].slice(0, 20), fieldKinds: [...fieldKinds].sort() },
+    policyLinks,
+    limitations: ['Does not execute scripts or submit forms.', 'Cannot observe cookies, browser storage, or runtime network requests.'],
+  };
+}
+
 export async function scanUrl(input, { fetchPage = createSafeFetcher(), now = () => new Date(), maxChars = 60_000 } = {}) {
   const requested = validateTargetUrl(String(input)); const page = await fetchPage(requested.href);
   const extracted = extractDocument(page.body, page.contentType, maxChars);
@@ -175,7 +260,7 @@ export async function scanUrl(input, { fetchPage = createSafeFetcher(), now = ()
     requestedUrl: safeUrl(requested), finalUrl, redirects: page.redirects || [], fetchedAt: now().toISOString(),
     contentType: page.contentType, title: extracted.title, extraction: extracted.extraction,
     network: { redirectCount: (page.redirects || []).length, responseBytes: page.responseBytes ?? (Buffer.isBuffer(page.body) ? page.body.length : Buffer.byteLength(String(page.body ?? ''))) },
-    analysis, observations: { browserSignals: 'unavailable-server-side', trackerInventoryComplete: false, unknown: ['Browser request and cookie signals are not observable by this server'] },
+    analysis, observations: { browserSignals: 'unavailable-server-side', trackerInventoryComplete: false, staticPage: inspectPageSurface(page.body, finalUrl), unknown: ['Browser request and cookie signals are not observable by this server'] },
   };
 }
 

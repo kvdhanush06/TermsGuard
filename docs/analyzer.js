@@ -52,12 +52,27 @@ function saveHistory(records) {
   }
   catch { $('status').textContent = 'Browser storage is unavailable or full. The current report remains visible but was not saved.'; return false; }
 }
-function buildFinding(heading, detail, severity, quote) {
+function labeledText(label, value) {
+  const line = node('p');
+  const title = node('strong', `${label}: `);
+  line.append(title, document.createTextNode(String(value || 'Not stated in the analyzed text.')));
+  return line;
+}
+function buildFinding(heading, clause, fallbackDetail = '') {
   const article = node('article', '', 'finding');
-  article.dataset.severity = severity || 'Unknown';
+  const severity = clause.severity || 'Unknown';
+  article.dataset.severity = severity;
   article.append(node('h3', heading));
-  if (severity) article.append(node('p', `Severity: ${severity}`));
-  article.append(node('p', detail || 'No explanation was provided.'));
+  article.append(labeledText('Severity', severity));
+  const original = node('details');
+  original.append(node('summary', 'Policy text'));
+  original.append(node('p', clause.clauseText || fallbackDetail || 'Original clause text was not returned.'));
+  article.append(original);
+  article.append(labeledText('Plain-English explanation', clause.plainEnglish || fallbackDetail));
+  article.append(labeledText('Why it matters', clause.whyItMatters));
+  article.append(labeledText('Potential user impact', clause.userImpact));
+  const quote = clause.evidence?.find?.((e) => typeof e.quote === 'string')?.quote
+    || clause.evidence?.find?.((e) => typeof e === 'string');
   if (quote) article.append(node('blockquote', `Evidence: “${quote}”`, 'evidence'));
   return article;
 }
@@ -72,28 +87,79 @@ function renderReport(report) {
   }
   if (report.fetchedAt) root.append(node('p', `Retrieved: ${report.fetchedAt}`));
   root.append(node('p', `Document type: ${a.meta?.docType || 'unknown'} · Overall severity: ${a.risk?.level || 'Unknown'} (informational)`));
+  root.append(labeledText('Risk rationale', a.risk?.rationale));
   root.append(node('p', a.summary || 'No summary available.'));
+  for (const finding of (Array.isArray(a.careAbout) ? a.careAbout : [])) {
+    root.append(buildFinding(finding.title || 'Important finding', {
+      plainEnglish: finding.detail,
+      whyItMatters: finding.detail,
+      userImpact: finding.detail,
+      severity: finding.severity,
+      evidence: [],
+    }));
+  }
   if (a.extraction?.complete !== true) root.append(node('p', `Partial extraction: analyzed ${a.extraction?.analyzedChars || 0} of ${a.extraction?.sourceChars || 0} characters; ${a.extraction?.omittedChars || 0} omitted. Treat the report as incomplete.`));
   for (const clause of (Array.isArray(a.clauses) ? a.clauses : [])) {
-    const quote = clause.evidence?.find?.((e) => typeof e.quote === 'string')?.quote;
-    root.append(buildFinding(clause.category || 'Policy clause', clause.plainEnglish || clause.clauseText, clause.severity, quote));
+    root.append(buildFinding(clause.category || 'Policy clause', clause));
+  }
+  const surface = report.observations?.staticPage;
+  if (surface) {
+    root.append(node('h3', 'Static page observations'));
+    root.append(node('p', 'These are references found in the fetched HTML only. Scripts were not run; this does not reveal cookies, browser storage, or runtime requests.'));
+    root.append(node('p', `Forms: ${surface.forms.count} found (${surface.forms.externalActions} with an external action); observed field types: ${surface.forms.fieldKinds.join(', ') || 'none identified'}.`));
+    for (const script of surface.thirdPartyScripts) root.append(node('p', `Third-party script host: ${script.host} · ${script.classification}`));
+    for (const embed of surface.embeds) root.append(node('p', `Third-party embed host: ${embed.host}`));
+    if (surface.policyLinks.length) {
+      root.append(node('h4', 'Policy links found on this page'));
+      const links = node('ul');
+      for (const item of surface.policyLinks) {
+        const row = node('li'); const link = node('a', item.label); link.href = item.href; link.target = '_blank'; link.rel = 'noopener noreferrer';
+        row.append(link); links.append(row);
+      }
+      root.append(links);
+    }
   }
   if (!a.clauses?.length) root.append(node('p', 'No evidence-backed clauses were returned.'));
-  root.append(node('p', 'This is a policy-text analysis. Server scans cannot observe browser cookies, storage, trackers, forms, or runtime network activity.'));
+  root.append(node('p', 'Server scans cannot observe browser cookies, storage, or runtime network activity.'));
 }
-function renderProfile(record) {
+function renderProfile(record, allRecords = readHistory()) {
   const root = $('profile-view'); root.replaceChildren();
   if (!record) { root.append(node('p', 'Analyze and save a report to view its profile.')); return; }
-  const a = record.report.analysis || {};
-  root.append(node('h3', a.meta?.host || new URL(record.report.finalUrl || record.report.requestedUrl).hostname));
-  root.append(node('p', `Policy document: ${a.meta?.docType || 'unknown'}; last checked ${new Date(record.savedAt).toLocaleString()}.`));
-  const categories = a.categories || {};
-  const list = node('ul');
-  for (const [id, item] of Object.entries(categories)) {
-    if (item?.present) list.append(node('li', `${id.replaceAll('_', ' ')}: ${item.severity || 'unknown'} — ${item.detail || 'mentioned'}`));
+  const getHost = (item) => String(item.report.analysis?.meta?.host || new URL(item.report.finalUrl || item.report.requestedUrl).hostname).toLowerCase();
+  const host = getHost(record);
+  const records = [...allRecords, record]
+    .filter((item) => { try { return getHost(item) === host; } catch { return false; } })
+    .filter((item, index, values) => values.findIndex((candidate) => candidate.savedAt === item.savedAt
+      && candidate.report.requestedUrl === item.report.requestedUrl) === index)
+    .sort((a, b) => a.savedAt - b.savedAt);
+  root.append(node('h3', host));
+  root.append(node('p', `Website profile from ${records.length} saved or current policy report${records.length === 1 ? '' : 's'}. Static server scans do not reveal browser cookies, storage, or runtime requests.`));
+  const typeLabels = { privacy_policy: 'Privacy', terms_of_service: 'Terms', cookie_policy: 'Cookies', data_policy: 'Data policy' };
+  const byType = new Map();
+  for (const item of records) {
+    const analysis = item.report.analysis || {};
+    const type = analysis.meta?.docType || 'other';
+    if (!byType.has(type)) byType.set(type, []);
+    byType.get(type).push(item);
   }
-  root.append(list);
-  root.append(node('p', 'Tracker, cookie, form, and embed observations are not available in a server-side URL scan.'));
+  for (const [type, versions] of byType) {
+    const latest = versions.at(-1); const analysis = latest.report.analysis || {};
+    root.append(node('h4', `${typeLabels[type] || type.replaceAll('_', ' ')} · ${versions.length} version${versions.length === 1 ? '' : 's'}`));
+    root.append(node('p', `Latest check: ${new Date(latest.savedAt).toLocaleString()} · informational severity: ${analysis.risk?.level || 'Unknown'}.`));
+    const categories = analysis.categories || {};
+    const list = node('ul');
+    for (const [id, item] of Object.entries(categories)) {
+      if (item?.present) list.append(node('li', `${id.replaceAll('_', ' ')}: ${item.severity || 'unknown'} — ${item.detail || 'mentioned'}`));
+    }
+    if (list.children.length) root.append(list);
+  }
+  const timeline = node('ul');
+  for (const item of records.slice(-20).reverse()) {
+    const a = item.report.analysis || {};
+    timeline.append(node('li', `${typeLabels[a.meta?.docType] || a.meta?.docType || 'Policy'} · ${new Date(item.savedAt).toLocaleString()} · ${a.risk?.level || 'Unknown'} severity`));
+  }
+  root.append(node('h4', 'Policy history')); root.append(timeline);
+  root.append(node('p', 'Tracker coverage is limited to static script and embed references when included in the scan response; cookie and runtime request signals are unavailable.'));
 }
 function comparisonCoverage(a, b, id) {
   const ca = a.categories?.[id]; const cb = b.categories?.[id];
@@ -161,6 +227,10 @@ function renderComparison(records) {
     const a = records[Number(oldSelect.value)]?.report?.analysis;
     const b = records[Number(newSelect.value)]?.report?.analysis;
     if (!a || !b) return;
+    if (!a.meta?.docType || a.meta.docType !== b.meta?.docType) {
+      root.append(node('p', 'These reports are not comparable because they use different or unknown document types. Compare two Privacy Policies or two Terms documents.'));
+      return;
+    }
     const table = node('ul');
     const ids = new Set([...Object.keys(a.categories || {}), ...Object.keys(b.categories || {})]);
     for (const id of ids) table.append(node('li', `${id.replaceAll('_', ' ')}: ${comparisonCoverage(a, b, id)}`));
@@ -205,6 +275,16 @@ function validateScanPayload(payload) {
     || !Number.isSafeInteger(a.extraction.sourceChars) || a.extraction.sourceChars < a.extraction.analyzedChars || a.extraction.sourceChars > 5_000_000
     || !Number.isSafeInteger(a.extraction.omittedChars) || a.extraction.omittedChars < 0 || a.extraction.omittedChars > 5_000_000
     || !a.categories || typeof a.categories !== 'object' || Array.isArray(a.categories)) fail();
+  const surface = r.observations?.staticPage;
+  if (!surface || surface.coverage !== 'static-html-only'
+    || !Array.isArray(surface.thirdPartyScripts) || surface.thirdPartyScripts.length > 25
+    || surface.thirdPartyScripts.some((item) => !item || typeof item.host !== 'string' || item.host.length > 253 || typeof item.classification !== 'string' || item.classification.length > 80)
+    || !Array.isArray(surface.embeds) || surface.embeds.length > 25
+    || surface.embeds.some((item) => !item || typeof item.host !== 'string' || item.host.length > 253)
+    || !surface.forms || !Number.isInteger(surface.forms.count) || surface.forms.count < 0 || surface.forms.count > 10000
+    || !Array.isArray(surface.forms.fieldKinds) || surface.forms.fieldKinds.length > 10
+    || !Array.isArray(surface.policyLinks) || surface.policyLinks.length > 20
+    || surface.policyLinks.some((item) => !item || !validHttpUrl(item.href) || typeof item.label !== 'string' || item.label.length > 100)) fail();
   const categoryEntries = Object.entries(a.categories);
   if (categoryEntries.length > CATEGORY_IDS.size || categoryEntries.some(([id, item]) => !CATEGORY_IDS.has(id)
     || !item || typeof item.present !== 'boolean' || !['Low','Medium','High',null].includes(item.severity)
