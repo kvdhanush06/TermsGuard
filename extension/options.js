@@ -59,7 +59,8 @@ async function loadSettings() {
 }
 
 async function persist(patch) {
-  const response = await sendMessage({ action: 'saveSettings', settings: { ...settings, ...patch } });
+  const nextSettings = { ...settings, ...patch, apiKeys: { ...apiKeys } };
+  const response = await sendMessage({ action: 'saveSettings', settings: nextSettings });
   if (response?.ok) {
     settings = response.settings;
     return true;
@@ -147,6 +148,7 @@ function moveProvider(id, delta) {
   renderProviders();
   void persist({ providerOrder: order });
   setStatus('Provider order saved.', 'ok');
+}
 
 async function refreshFootprint() {
   const response = await sendMessage({ action: 'getStorageFootprint' });
@@ -334,5 +336,3 @@ async function init() {
 }
 
 void init();
-
-}
