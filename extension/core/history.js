@@ -1,10 +1,9 @@
 /**
  * Per-document history store with bounded retention.
  *
- * Keeps a per-URL timeline of every analysis TermsGuard has stored, with
- * the diff against the previous version so the UI can answer "what changed?
- *" without recomputing anything. Pruned against the configured retention
- * window.
+ * Keeps a per-URL timeline and the diff from the previous version so the UI
+ * can show changes without recomputing them. Old entries are pruned according
+ * to the configured retention window.
  */
 
 import { migrateLegacyAnalysis } from './schema.js';
@@ -26,7 +25,7 @@ export function historyKey(url) {
 }
 
 function sortVersions(versions) {
-  return [...versions].sort((a, b) => (b.capturedAt ?? 0) - (a.capturedAt ?? 0));
+  return [...versions].sort((newer, older) => (older.capturedAt ?? 0) - (newer.capturedAt ?? 0));
 }
 
 function safeHost(url) {
@@ -173,50 +172,52 @@ export function pruneStore(store, maxUrls = MAX_TRACKED_URLS, retentionDays = nu
     });
     if (versions.length) retained[key] = { ...record, versions };
   }
-  const keys = Object.keys(retained);
-  if (keys.length <= maxUrls) return { store: retained, pruned: 0, expiredVersions };
-  const ordered = keys
+  const retainedKeys = Object.keys(retained);
+  if (retainedKeys.length <= maxUrls) return { store: retained, pruned: 0, expiredVersions };
+  const mostRecentlySeen = retainedKeys
     .map((key) => ({ key, lastSeen: retained[key]?.versions?.[0]?.capturedAt ?? 0 }))
-    .sort((a, b) => b.lastSeen - a.lastSeen);
-  const keep = new Set(ordered.slice(0, maxUrls).map((item) => item.key));
-  const next = {};
-  for (const key of keys) if (keep.has(key)) next[key] = retained[key];
-  return { store: next, pruned: keys.length - keep.size, expiredVersions };
+    .sort((first, second) => second.lastSeen - first.lastSeen);
+  const keptKeys = new Set(mostRecentlySeen.slice(0, maxUrls).map(({ key }) => key));
+  const prunedStore = {};
+  for (const key of retainedKeys) {
+    if (keptKeys.has(key)) prunedStore[key] = retained[key];
+  }
+  return { store: prunedStore, pruned: retainedKeys.length - keptKeys.size, expiredVersions };
 }
 
 /**
  * Repairs a store loaded from disk: migrates legacy analyses and drops any
  * entry that cannot be normalized, so a corrupt record can never crash the UI.
  */
-export function sanitizeStore(raw) {
-  const out = {};
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
-  for (const [key, record] of Object.entries(raw)) {
-    if (!record || typeof record !== 'object' || !Array.isArray(record.versions)) continue;
-    const schemaVersion = record.schemaVersion == null ? 1 : Number(record.schemaVersion);
+export function sanitizeStore(storedStore) {
+  const normalizedStore = {};
+  if (!storedStore || typeof storedStore !== 'object' || Array.isArray(storedStore)) return normalizedStore;
+  for (const [key, storedRecord] of Object.entries(storedStore)) {
+    if (!storedRecord || typeof storedRecord !== 'object' || !Array.isArray(storedRecord.versions)) continue;
+    const schemaVersion = storedRecord.schemaVersion == null ? 1 : Number(storedRecord.schemaVersion);
     if (!Number.isInteger(schemaVersion) || schemaVersion < 1 || schemaVersion > HISTORY_SCHEMA_VERSION) continue;
     const safeKey = sanitizeStoredUrl(key);
     if (!safeKey) continue;
-    const versions = record.versions
-      .map((entry) => {
-        const stored = entry?.analysis;
-        if (!stored || typeof stored !== 'object') return null;
+    const versions = storedRecord.versions
+      .map((storedEntry) => {
+        const storedAnalysis = storedEntry?.analysis;
+        if (!storedAnalysis || typeof storedAnalysis !== 'object') return null;
 
         // Preserve metadata already derived at analysis time. Re-deriving it
         // here would be wrong: the document text is deliberately not stored,
         // so a hash, version or effective date cannot be recomputed, and
         // silently blanking them would break change detection on every read.
-        const meta = stored.meta ?? {};
-        const safeUrl = sanitizeStoredUrl(entry.url ?? stored.meta?.url ?? key) || safeKey;
-        const analysis = migrateLegacyAnalysis(stored, {
+        const meta = storedAnalysis.meta ?? {};
+        const safeUrl = sanitizeStoredUrl(storedEntry.url ?? storedAnalysis.meta?.url ?? key) || safeKey;
+        const analysis = migrateLegacyAnalysis(storedAnalysis, {
           url: safeUrl,
-          title: meta.title ?? entry.title ?? '',
+          title: meta.title ?? storedEntry.title ?? '',
           host: meta.host,
           docType: meta.docType,
-          version: meta.version ?? entry.version ?? null,
-          effectiveDate: meta.effectiveDate ?? entry.effectiveDate ?? null,
-          contentHash: meta.contentHash || entry.hash || '',
-          analyzedAt: meta.analyzedAt ?? entry.capturedAt,
+          version: meta.version ?? storedEntry.version ?? null,
+          effectiveDate: meta.effectiveDate ?? storedEntry.effectiveDate ?? null,
+          contentHash: meta.contentHash || storedEntry.hash || '',
+          analyzedAt: meta.analyzedAt ?? storedEntry.capturedAt,
           provider: meta.provider,
           providerLabel: meta.providerLabel,
           engine: meta.engine,
@@ -224,23 +225,26 @@ export function sanitizeStore(raw) {
         if (!analysis) return null;
 
         return {
-          ...entry,
+          ...storedEntry,
           analysis,
-          hash: analysis.meta?.contentHash || entry?.hash || '',
+          hash: analysis.meta?.contentHash || storedEntry.hash || '',
         };
       })
       .filter(Boolean);
     if (versions.length === 0) continue;
-    const normalizedVersions = versions.map((entry) => ({ ...entry, url: safeKey,
+    const normalizedVersions = versions.map((entry) => ({
+      ...entry,
+      url: safeKey,
       analysis: { ...entry.analysis, meta: { ...entry.analysis.meta, url: safeKey } },
     }));
-    const existing = out[safeKey];
-    out[safeKey] = {
-      ...record,
+    const existingRecord = normalizedStore[safeKey];
+    normalizedStore[safeKey] = {
+      ...storedRecord,
       schemaVersion: HISTORY_SCHEMA_VERSION,
       url: safeKey,
-      versions: sortVersions([...(existing?.versions ?? []), ...normalizedVersions]).slice(0, MAX_VERSIONS_PER_URL),
+      versions: sortVersions([...(existingRecord?.versions ?? []), ...normalizedVersions])
+        .slice(0, MAX_VERSIONS_PER_URL),
     };
   }
-  return out;
+  return normalizedStore;
 }

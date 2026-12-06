@@ -16,16 +16,18 @@ import { hostOf } from './util.js';
 
 const SEVERITY_WEIGHT = { Low: 1, Medium: 2, High: 3 };
 
-const idsOf = (groupId) => CATEGORY_GROUPS.find((g) => g.id === groupId).items.map((i) => i.id);
+const categoryIdsForGroup = (groupId) => CATEGORY_GROUPS
+  .find((group) => group.id === groupId)
+  .items.map((item) => item.id);
 
 /** The six headline comparison dimensions required by the product spec. */
 export const COMPARE_DIMENSIONS = Object.freeze([
-  { id: 'data_collection', label: 'Data Collection', categoryIds: idsOf('data_collection') },
+  { id: 'data_collection', label: 'Data Collection', categoryIds: categoryIdsForGroup('data_collection') },
   { id: 'retention', label: 'Retention', categoryIds: ['retention_duration', 'deletion_conditions'] },
-  { id: 'sharing', label: 'Data Sharing', categoryIds: idsOf('data_sharing') },
+  { id: 'sharing', label: 'Data Sharing', categoryIds: categoryIdsForGroup('data_sharing') },
   { id: 'advertising', label: 'Advertising', categoryIds: ['advertising', 'personalization', 'analytics', 'profiling'] },
   { id: 'ai_training', label: 'AI Training', categoryIds: ['ai_training'] },
-  { id: 'user_rights', label: 'User Rights', categoryIds: idsOf('user_rights') },
+  { id: 'user_rights', label: 'User Rights', categoryIds: categoryIdsForGroup('user_rights') },
 ]);
 
 /** User rights are inverted: offering more is better. */
@@ -120,17 +122,17 @@ function dimensionFor(side, dimension, commonDocTypes) {
   };
 }
 
-function summarize(dim, dimension) {
+function summarize(dimensionResult, dimension) {
   const isInverted = INVERTED.has(dimension.id);
   return {
-    coverage: dim.coverage,
-    total: dim.total,
-    present: dim.present,
-    worstSeverity: dim.worstSeverity,
-    labels: dim.items.map((item) => item.label),
+    coverage: dimensionResult.coverage,
+    total: dimensionResult.total,
+    present: dimensionResult.present,
+    worstSeverity: dimensionResult.worstSeverity,
+    labels: dimensionResult.items.map((item) => item.label),
     summary: isInverted
-      ? `${dim.coverage} of ${dim.total} rights offered`
-      : (dim.coverage > 0 ? `${dim.coverage} practice${dim.coverage === 1 ? '' : 's'} found` : 'None found'),
+      ? `${dimensionResult.coverage} of ${dimensionResult.total} rights offered`
+      : (dimensionResult.coverage > 0 ? `${dimensionResult.coverage} practice${dimensionResult.coverage === 1 ? '' : 's'} found` : 'None found'),
   };
 }
 
@@ -138,17 +140,17 @@ function summarize(dim, dimension) {
  * Lower exposure wins, except for rights where more coverage wins.
  * A tolerance of 1 prevents a single severity step from deciding a dimension.
  */
-function judge(dimension, da, db) {
+function judge(dimension, resultA, resultB) {
   // If only one side has data, the dimension is undecidable.
-  if (!da.known || !db.known) return 'unknown';
+  if (!resultA.known || !resultB.known) return 'unknown';
 
   if (INVERTED.has(dimension.id)) {
-    if (da.coverage > db.coverage) return 'a';
-    if (db.coverage > da.coverage) return 'b';
+    if (resultA.coverage > resultB.coverage) return 'a';
+    if (resultB.coverage > resultA.coverage) return 'b';
     return 'similar';
   }
-  const scoreA = da.coverage * 10 + da.worstSeverity;
-  const scoreB = db.coverage * 10 + db.worstSeverity;
+  const scoreA = resultA.coverage * 10 + resultA.worstSeverity;
+  const scoreB = resultB.coverage * 10 + resultB.worstSeverity;
   if (Math.abs(scoreA - scoreB) <= 1) return 'similar';
   return scoreA < scoreB ? 'a' : 'b';
 }

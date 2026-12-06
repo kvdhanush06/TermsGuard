@@ -22,7 +22,7 @@ import { escapeHtml, clampText, hostOf, isHttpUrl, sortBySeverity } from './core
 
 const THEME_KEY = 'prefs';
 
-const el = (id) => document.getElementById(id);
+const getElementById = (id) => document.getElementById(id);
 
 /** Promise wrapper around the callback-style extension messaging API. */
 function sendMessage(message) {
@@ -79,27 +79,27 @@ function severityClass(value) {
 }
 
 function setStatus(message) {
-  const node = el('status');
+  const node = getElementById('status');
   if (!node) return;
   node.textContent = message;
   node.hidden = !message;
 }
 
 function show(sectionId) {
-  const node = el(sectionId);
+  const node = getElementById(sectionId);
   if (node) node.hidden = false;
 }
 
 /** Renders a non-fatal explanation into a section body. */
 function renderNotice(containerId, heading, message) {
-  const node = el(containerId);
+  const node = getElementById(containerId);
   if (!node) return;
   node.innerHTML = `<p class="notice"><strong>${escapeHtml(heading)}</strong> ${escapeHtml(message)}</p>`;
 }
 
 /** Renders a page-level error with a recovery path. */
 function showFatal(heading, message) {
-  const node = el('fatal');
+  const node = getElementById('fatal');
   if (!node) return;
   const back = `popup.html?url=${encodeURIComponent(state.url)}`;
   node.innerHTML = `
@@ -117,7 +117,7 @@ function showFatal(heading, message) {
 
 function applyTheme(dark) {
   document.body.classList.toggle('dark', dark);
-  const toggle = el('theme-toggle');
+  const toggle = getElementById('theme-toggle');
   if (toggle) {
     toggle.textContent = dark ? '\u{1F319}' : '\u2600';
     toggle.setAttribute('aria-pressed', String(dark));
@@ -137,7 +137,7 @@ async function initTheme() {
 }
 
 function wireTheme() {
-  el('theme-toggle')?.addEventListener('click', async () => {
+  getElementById('theme-toggle')?.addEventListener('click', async () => {
     const dark = !document.body.classList.contains('dark');
     applyTheme(dark);
     try {
@@ -163,8 +163,8 @@ function renderIntro(analysis) {
   const url = textOr(meta.url ?? state.url, '');
 
   document.title = `${title} - TermsGuard`;
-  el('doc-title').textContent = title;
-  el('doc-sub').textContent = `${DOC_TYPE_LABELS[docType] ?? 'Legal document'} on `
+  getElementById('doc-title').textContent = title;
+  getElementById('doc-sub').textContent = `${DOC_TYPE_LABELS[docType] ?? 'Legal document'} on `
     + textOr(meta.host ?? hostOf(url), 'an unknown site');
 
   const coverage = analysis?.extraction;
@@ -174,7 +174,7 @@ function renderIntro(analysis) {
 
   const engine = String(meta.engine ?? 'unknown');
   const isLocal = engine.toLowerCase() === 'local' || engine.toLowerCase() === 'none';
-  const note = el('provider-note');
+  const note = getElementById('provider-note');
 
   if (note) {
     note.innerHTML = `${coverageNotice ? `<strong>${escapeHtml(coverageNotice)}</strong><br>` : ''}${isLocal
@@ -197,13 +197,13 @@ function renderIntro(analysis) {
     ['Content fingerprint', meta.contentHash ? `<code>${escapeHtml(meta.contentHash)}</code>` : 'Not available'],
     ['Stored versions', escapeHtml(state.timeline.length ? plural(state.timeline.length, 'version') : 'None')],
   ];
-  el('doc-meta').innerHTML = rows
+  getElementById('doc-meta').innerHTML = rows
     .map(([term, value]) => `<div class="meta-cell"><dt>${escapeHtml(term)}</dt><dd>${value}</dd></div>`)
     .join('');
 
   if (url) {
-    el('open-original').href = url;
-    el('back-to-site').href = url;
+    getElementById('open-original').href = url;
+    getElementById('back-to-site').href = url;
   }
   show('intro');
 }
@@ -219,7 +219,7 @@ function renderRisk(analysis) {
   const meterLabel = score === null ? 'unavailable' : `${score} out of 100`;
   const width = score === null ? 0 : Math.max(0, Math.min(100, score));
 
-  el('risk-body').innerHTML = `
+  getElementById('risk-body').innerHTML = `
     <div class="risk-head">
       <p class="risk-level ${severityClass(level)}">${escapeHtml(level)} risk</p>
       <p class="risk-score">
@@ -267,7 +267,7 @@ function renderChange(change) {
  */
 function renderChanges(diff, timeline) {
   if (!diff) {
-    el('changes').hidden = true;
+    getElementById('changes').hidden = true;
     return;
   }
 
@@ -276,7 +276,7 @@ function renderChanges(diff, timeline) {
     const why = diff.identical
       ? 'The document content is byte-for-byte identical to the stored version.'
       : 'The stored diff found no substantive difference.';
-    el('changes-body').innerHTML = `
+    getElementById('changes-body').innerHTML = `
       <p class="notice"><strong>No changes detected.</strong> ${escapeHtml(why)}`
       + (previous ? ` Previous version captured ${escapeHtml(formatDate(previous.capturedAt))}.` : '')
       + '</p>';
@@ -299,7 +299,7 @@ function renderChanges(diff, timeline) {
   }).join('');
 
   const against = timeline[1] ? `, captured ${formatDate(timeline[1].capturedAt)}` : '';
-  el('changes-body').innerHTML = `
+  getElementById('changes-body').innerHTML = `
     <p class="diff-headline">
       <strong>${escapeHtml(diff.headline ?? plural(diff.totalChanges ?? 0, 'change'))}</strong>
       <span class="muted-line">${escapeHtml(diff.summary ?? '')}</span>
@@ -392,11 +392,11 @@ function renderCategories(analysis) {
   const present = CATEGORY_GROUPS.flatMap((group) => group.items)
     .filter((item) => categories?.[item.id]?.present).length;
 
-  el('category-groups').innerHTML = CATEGORY_GROUPS
+  getElementById('category-groups').innerHTML = CATEGORY_GROUPS
     .map((group, index) => renderCategoryGroup(group, categories, index === 0))
     .join('');
 
-  const tally = el('category-tally');
+  const tally = getElementById('category-tally');
   if (tally) {
     tally.textContent = `${plural(present, 'category')} out of ${total} mentioned in this document.`;
   }
@@ -413,7 +413,7 @@ function renderRetention(analysis) {
     ['How long data is kept', textOr(retention.duration, 'Not mentioned in this document.')],
     ['When data is deleted', textOr(retention.deletionConditions, 'Not mentioned in this document.')],
   ];
-  el('retention-body').innerHTML = rows
+  getElementById('retention-body').innerHTML = rows
     .map(([term, value]) => `<div class="meta-cell"><dt>${escapeHtml(term)}</dt><dd>${escapeHtml(value)}</dd></div>`)
     .join('');
   show('retention');
@@ -465,7 +465,7 @@ function renderClauses(analysis) {
     show('clauses');
     return;
   }
-  el('clause-list').innerHTML = sortBySeverity(clauses).map(renderClause).join('');
+  getElementById('clause-list').innerHTML = sortBySeverity(clauses).map(renderClause).join('');
   show('clauses');
 }
 
@@ -475,7 +475,7 @@ function renderClauses(analysis) {
 
 /** Renders a bulleted list, or an explicit empty-state explanation. */
 function renderList(containerId, items, emptyHeading, emptyMessage) {
-  const node = el(containerId);
+  const node = getElementById(containerId);
   const list = (Array.isArray(items) ? items : []).filter(Boolean);
   node.innerHTML = list.length
     ? `<ul class="point-list">${list.map((item) => `<li>${escapeHtml(clampText(item, 400))}</li>`).join('')}</ul>`
@@ -503,13 +503,13 @@ function renderHighlights(analysis) {
  * @param {string} rootId id of the section that owns the disclosures
  */
 function wireDisclosures(rootId) {
-  const root = el(rootId);
+  const root = getElementById(rootId);
   if (!root) return;
 
   root.addEventListener('click', (event) => {
     const button = event.target.closest?.('.disclosure-btn');
     if (!button || !root.contains(button)) return;
-    const target = el(button.getAttribute('aria-controls'));
+    const target = getElementById(button.getAttribute('aria-controls'));
     if (!target) return;
     const expanded = button.getAttribute('aria-expanded') === 'true';
     button.setAttribute('aria-expanded', String(!expanded));
@@ -519,10 +519,10 @@ function wireDisclosures(rootId) {
 
 /** Expands or collapses every disclosure inside a section. */
 function setAllDisclosures(rootId, expanded) {
-  const root = el(rootId);
+  const root = getElementById(rootId);
   if (!root) return;
   for (const button of root.querySelectorAll('.disclosure-btn')) {
-    const target = el(button.getAttribute('aria-controls'));
+    const target = getElementById(button.getAttribute('aria-controls'));
     button.setAttribute('aria-expanded', String(expanded));
     if (target) target.hidden = !expanded;
   }
@@ -698,9 +698,9 @@ async function copyText(text) {
 }
 
 function wireActions() {
-  el('copy-report')?.addEventListener('click', async () => {
+  getElementById('copy-report')?.addEventListener('click', async () => {
     const ok = await copyText(buildReportText());
-    const status = el('copy-status');
+    const status = getElementById('copy-status');
     if (status) {
       status.textContent = ok
         ? 'Full analysis copied to the clipboard.'
@@ -708,7 +708,7 @@ function wireActions() {
     }
   });
 
-  el('print-report')?.addEventListener('click', () => {
+  getElementById('print-report')?.addEventListener('click', () => {
     // Expand everything so the printed copy is complete, then let the print
     // stylesheet strip the interactive chrome.
     setAllDisclosures('categories', true);
@@ -748,8 +748,8 @@ async function loadDiff(url) {
 function wireCrossLinks() {
   if (!state.host) return;
   const host = encodeURIComponent(state.host);
-  const trust = el('open-trust');
-  const compare = el('compare-action');
+  const trust = getElementById('open-trust');
+  const compare = getElementById('compare-action');
   if (trust) trust.href = `trust.html?host=${host}&view=profile`;
   if (compare) compare.href = `trust.html?host=${host}&view=compare&a=${encodeURIComponent(state.url)}`;
 }

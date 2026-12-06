@@ -7,58 +7,99 @@ import { analyzeLocally } from '../extension/core/local-analyzer.js';
 import { evaluateDocument } from '../extension/content/extract.js';
 
 const SAFE_ERRORS = {
-  INVALID_URL: ['Invalid URL', 400], BLOCKED_ADDRESS: ['Target address is not public', 400],
-  DNS_FAILURE: ['Could not resolve target host', 502], FETCH_FAILED: ['Could not fetch target page', 502],
-  TIMEOUT: ['Target page timed out', 504], TOO_LARGE: ['Target page exceeds the size limit', 413],
+  INVALID_URL: ['Invalid URL', 400],
+  BLOCKED_ADDRESS: ['Target address is not public', 400],
+  DNS_FAILURE: ['Could not resolve target host', 502],
+  FETCH_FAILED: ['Could not fetch target page', 502],
+  TIMEOUT: ['Target page timed out', 504],
+  TOO_LARGE: ['Target page exceeds the size limit', 413],
   TOO_MANY_REDIRECTS: ['Target page redirected too many times', 502],
   UNSUPPORTED_CONTENT_ENCODING: ['Compressed responses are not supported', 415],
   UNSUPPORTED_CONTENT_TYPE: ['Target is not a supported text document', 415],
   HTTP_STATUS: ['Target page returned an unsuccessful response', 502],
   NOT_POLICY: ['Page did not contain strong legal-policy signals', 422],
 };
-function fail(code) { const error = new Error(SAFE_ERRORS[code]?.[0] || 'Scan failed'); error.code = SAFE_ERRORS[code] ? code : 'FETCH_FAILED'; return error; }
+
+function fail(code) {
+  const error = new Error(SAFE_ERRORS[code]?.[0] || 'Scan failed');
+  error.code = SAFE_ERRORS[code] ? code : 'FETCH_FAILED';
+  return error;
+}
 
 function ipv4Number(ip) {
-  const parts = ip.split('.'); if (parts.length !== 4 || parts.some(p => !/^\d{1,3}$/.test(p) || Number(p) > 255)) return null;
+  const parts = ip.split('.');
+  if (parts.length !== 4 || parts.some((part) => !/^\d{1,3}$/.test(part) || Number(part) > 255)) return null;
   return parts.map(Number);
 }
-const in4 = (a, b, c, d, x, y, z, w, prefix) => {
+
+function isInIpv4Range(address, range) {
+  const [a, b, c, d] = address;
+  const [x, y, z, w, prefix] = range;
   const value = (((a * 256 + b) * 256 + c) * 256 + d) >>> 0;
   const base = (((x * 256 + y) * 256 + z) * 256 + w) >>> 0;
   const mask = prefix === 0 ? 0 : (0xffffffff << (32 - prefix)) >>> 0;
   return (value & mask) === (base & mask);
-};
+}
+
 function ipv6Words(ip) {
   let s = ip.toLowerCase().split('%')[0];
   if (s.includes('.')) {
-    const i = s.lastIndexOf(':'); const v4 = ipv4Number(s.slice(i + 1)); if (!v4) return null;
-    s = `${s.slice(0, i)}:${((v4[0] << 8) | v4[1]).toString(16)}:${((v4[2] << 8) | v4[3]).toString(16)}`;
+    const separator = s.lastIndexOf(':');
+    const ipv4 = ipv4Number(s.slice(separator + 1));
+    if (!ipv4) return null;
+    s = `${s.slice(0, separator)}:${((ipv4[0] << 8) | ipv4[1]).toString(16)}:${((ipv4[2] << 8) | ipv4[3]).toString(16)}`;
   }
-  const halves = s.split('::'); if (halves.length > 2) return null;
-  const left = halves[0] ? halves[0].split(':') : []; const right = halves[1] ? halves[1].split(':') : [];
-  const missing = 8 - left.length - right.length; if (missing < 0 || (halves.length === 1 && missing !== 0)) return null;
+
+  const halves = s.split('::');
+  if (halves.length > 2) return null;
+  const left = halves[0] ? halves[0].split(':') : [];
+  const right = halves[1] ? halves[1].split(':') : [];
+  const missing = 8 - left.length - right.length;
+  if (missing < 0 || (halves.length === 1 && missing !== 0)) return null;
+
   const parts = [...left, ...Array(missing).fill('0'), ...right];
-  if (parts.length !== 8 || parts.some(x => !/^[\da-f]{1,4}$/.test(x))) return null;
+  if (parts.length !== 8 || parts.some((part) => !/^[\da-f]{1,4}$/.test(part))) return null;
   return parts.map(x => parseInt(x, 16));
 }
 export function isPublicAddress(address) {
   if (typeof address !== 'string' || net.isIP(address) === 0) return false;
   if (net.isIP(address) === 4) {
-    const a = ipv4Number(address); if (!a) return false; const [x,y,z,w] = a;
-    const ranges = [[0,0,0,0,8],[10,0,0,0,8],[100,64,0,0,10],[127,0,0,0,8],[169,254,0,0,16],[172,16,0,0,12],[192,0,0,0,24],[192,0,2,0,24],[192,88,99,0,24],[192,168,0,0,16],[198,18,0,0,15],[198,51,100,0,24],[203,0,113,0,24],[224,0,0,0,4],[240,0,0,0,4]];
-    return !ranges.some(r => in4(x,y,z,w,...r)) && !(x === 255 && y === 255 && z === 255 && w === 255);
+    const ipv4 = ipv4Number(address);
+    if (!ipv4) return false;
+    const [first, second, third, fourth] = ipv4;
+    const nonPublicRanges = [
+      [0, 0, 0, 0, 8],
+      [10, 0, 0, 0, 8],
+      [100, 64, 0, 0, 10],
+      [127, 0, 0, 0, 8],
+      [169, 254, 0, 0, 16],
+      [172, 16, 0, 0, 12],
+      [192, 0, 0, 0, 24],
+      [192, 0, 2, 0, 24],
+      [192, 88, 99, 0, 24],
+      [192, 168, 0, 0, 16],
+      [198, 18, 0, 0, 15],
+      [198, 51, 100, 0, 24],
+      [203, 0, 113, 0, 24],
+      [224, 0, 0, 0, 4],
+      [240, 0, 0, 0, 4],
+    ];
+    const isBroadcast = first === 255 && second === 255 && third === 255 && fourth === 255;
+    return !nonPublicRanges.some((range) => isInIpv4Range(ipv4, range)) && !isBroadcast;
   }
-  const w = ipv6Words(address); if (!w) return false;
+
+  const words = ipv6Words(address);
+  if (!words) return false;
   // Publicly routable IPv6 global unicast only; exclude protocol-assignment and documentation blocks.
-  const global = (w[0] & 0xe000) === 0x2000;
-  const doc = w[0] === 0x2001 && w[1] === 0x0db8;
+  const global = (words[0] & 0xe000) === 0x2000;
+  const doc = words[0] === 0x2001 && words[1] === 0x0db8;
   // RFC 9637 reserves 3fff::/20 for documentation; it is inside 2000::/3.
-  const documentation3fff = w[0] === 0x3fff && (w[1] & 0xf000) === 0;
-  const special2001 = w[0] === 0x2001 && (w[1] === 0 || w[1] === 2 || w[1] === 0x10);
-  const sixToFour = w[0] === 0x2002;
-  const benchmark = w[0] === 0x2001 && w[1] === 0x0002;
-  const mapped = w.slice(0,5).every(n => n === 0) && w[5] === 0xffff;
-  const orchid = w[0] === 0x2001 && w[1] === 0x20;
+  const documentation3fff = words[0] === 0x3fff && (words[1] & 0xf000) === 0;
+  const special2001 = words[0] === 0x2001 && (words[1] === 0 || words[1] === 2 || words[1] === 0x10);
+  const sixToFour = words[0] === 0x2002;
+  const benchmark = words[0] === 0x2001 && words[1] === 0x0002;
+  const mapped = words.slice(0, 5).every((word) => word === 0) && words[5] === 0xffff;
+  const orchid = words[0] === 0x2001 && words[1] === 0x20;
   return global && !doc && !documentation3fff && !special2001 && !sixToFour && !benchmark && !mapped && !orchid;
 }
 
@@ -66,18 +107,23 @@ export function validateTargetUrl(input) {
   if (typeof input !== 'string' || input.length > 4096 || /[\u0000-\u0020\\]/.test(input) || /%(?:2f|5c)/i.test(input)) throw fail('INVALID_URL');
   let url; try { url = new URL(input); } catch { throw fail('INVALID_URL'); }
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw fail('INVALID_URL');
-  const port = url.port; if (port && port !== (url.protocol === 'https:' ? '443' : '80')) throw fail('INVALID_URL');
+  const port = url.port;
+  if (port && port !== (url.protocol === 'https:' ? '443' : '80')) throw fail('INVALID_URL');
   if (!url.hostname || /[%]/.test(url.hostname)) throw fail('INVALID_URL');
   const hostname = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
-  if (net.isIP(hostname)) { if (!isPublicAddress(hostname)) throw fail('BLOCKED_ADDRESS'); }
-  else {
+  if (net.isIP(hostname)) {
+    if (!isPublicAddress(hostname)) throw fail('BLOCKED_ADDRESS');
+  } else {
     // Numeric legacy IPv4 and local names can bypass address policy when URL parsers normalize them.
     if (!hostname.includes('.') || hostname === 'localhost' || hostname.endsWith('.localhost') || hostname.endsWith('.local') || /^[\d.]+$/.test(hostname)) throw fail('BLOCKED_ADDRESS');
   }
   return url;
 }
 
-async function defaultResolve(host) { return dns.lookup(host, { all: true, verbatim: true }); }
+async function defaultResolve(host) {
+  return dns.lookup(host, { all: true, verbatim: true });
+}
+
 function withinDeadline(promise, timeoutMs, code = 'TIMEOUT') {
   let timer;
   return Promise.race([
@@ -85,20 +131,48 @@ function withinDeadline(promise, timeoutMs, code = 'TIMEOUT') {
     new Promise((_, reject) => { timer = setTimeout(() => reject(fail(code)), Math.max(1, timeoutMs)); }),
   ]).finally(() => clearTimeout(timer));
 }
+
 function requestPinned(url, { address, family, servername, timeoutMs, maxBytes }) {
   return new Promise((resolve, reject) => {
     const transport = url.protocol === 'https:' ? https : http;
-    let settled = false; const finish = (fn, value) => { if (!settled) { settled = true; fn(value); } };
+    let settled = false;
+    const finish = (callback, value) => {
+      if (!settled) {
+        settled = true;
+        callback(value);
+      }
+    };
     const req = transport.request(url, {
-      method: 'GET', agent: false, servername: net.isIP(url.hostname.replace(/^\[|\]$/g,'')) ? undefined : servername,
+      method: 'GET',
+      agent: false,
+      servername: net.isIP(url.hostname.replace(/^\[|\]$/g, '')) ? undefined : servername,
       lookup: (_host, _opts, cb) => cb(null, address, family),
-      headers: { 'user-agent': 'TermsGuard-URL-Scanner/1.0', accept: 'text/html,application/xhtml+xml,text/plain;q=0.9', 'accept-encoding': 'identity', connection: 'close' },
+      headers: {
+        'user-agent': 'TermsGuard-URL-Scanner/1.0',
+        accept: 'text/html,application/xhtml+xml,text/plain;q=0.9',
+        'accept-encoding': 'identity',
+        connection: 'close',
+      },
       rejectUnauthorized: true,
     }, response => {
-      const chunks = []; let size = 0;
-      response.on('data', chunk => { size += chunk.length; if (size > maxBytes) { response.destroy(); req.destroy(fail('TOO_LARGE')); return; } chunks.push(chunk); });
-      response.on('end', () => finish(resolve, { statusCode: response.statusCode, headers: response.headers, body: Buffer.concat(chunks), responseBytes: size }));
-      response.on('error', e => finish(reject, e.code ? fail(e.code === 'TOO_LARGE' ? 'TOO_LARGE' : 'FETCH_FAILED') : fail('FETCH_FAILED')));
+      const chunks = [];
+      let size = 0;
+      response.on('data', (chunk) => {
+        size += chunk.length;
+        if (size > maxBytes) {
+          response.destroy();
+          req.destroy(fail('TOO_LARGE'));
+          return;
+        }
+        chunks.push(chunk);
+      });
+      response.on('end', () => finish(resolve, {
+        statusCode: response.statusCode,
+        headers: response.headers,
+        body: Buffer.concat(chunks),
+        responseBytes: size,
+      }));
+      response.on('error', (error) => finish(reject, fail(error.code === 'TOO_LARGE' ? 'TOO_LARGE' : 'FETCH_FAILED')));
     });
     const timer = setTimeout(() => req.destroy(fail('TIMEOUT')), timeoutMs);
     req.on('close', () => clearTimeout(timer));
@@ -107,50 +181,143 @@ function requestPinned(url, { address, family, servername, timeoutMs, maxBytes }
     req.end();
   });
 }
-const redirectCodes = new Set([301,302,303,307,308]);
-export function createSafeFetcher({ resolveAddresses = defaultResolve, requestPinned: request = requestPinned, maxRedirects = 3, maxBytes = 1_500_000, timeoutMs = 12_000, totalTimeoutMs = 25_000 } = {}) {
+const REDIRECT_STATUS_CODES = new Set([301, 302, 303, 307, 308]);
+
+export function createSafeFetcher({
+  resolveAddresses = defaultResolve,
+  requestPinned: request = requestPinned,
+  maxRedirects = 3,
+  maxBytes = 1_500_000,
+  timeoutMs = 12_000,
+  totalTimeoutMs = 25_000,
+} = {}) {
   return async function fetchPage(target) {
-    const started = Date.now(); let current = validateTargetUrl(String(target)); const redirects = [];
+    const started = Date.now();
+    let current = validateTargetUrl(String(target));
+    const redirects = [];
+
     for (let hop = 0; ; hop += 1) {
       if (Date.now() - started > totalTimeoutMs) throw fail('TIMEOUT');
-      const host = current.hostname.replace(/^\[|\]$/g, ''); let addresses;
+
+      const host = current.hostname.replace(/^\[|\]$/g, '');
+      let addresses;
       try {
-        addresses = net.isIP(host) ? [{ address: host, family: net.isIP(host) }]
-          : await withinDeadline(Promise.resolve().then(() => resolveAddresses(host)), Math.min(timeoutMs, totalTimeoutMs - (Date.now() - started)));
+        addresses = net.isIP(host)
+          ? [{ address: host, family: net.isIP(host) }]
+          : await withinDeadline(
+            Promise.resolve().then(() => resolveAddresses(host)),
+            Math.min(timeoutMs, totalTimeoutMs - (Date.now() - started)),
+          );
+      } catch (error) {
+        throw error?.code === 'TIMEOUT' ? error : fail('DNS_FAILURE');
       }
-      catch (error) { throw error?.code === 'TIMEOUT' ? error : fail('DNS_FAILURE'); }
+
       if (Date.now() - started >= totalTimeoutMs) throw fail('TIMEOUT');
-      if (!Array.isArray(addresses) || addresses.length === 0 || addresses.some(item => !isPublicAddress(item.address))) throw fail('BLOCKED_ADDRESS');
+      if (!Array.isArray(addresses) || addresses.length === 0 || addresses.some((item) => !isPublicAddress(item.address))) {
+        throw fail('BLOCKED_ADDRESS');
+      }
+
       const chosen = addresses[0];
       const remainingMs = totalTimeoutMs - (Date.now() - started);
-      const result = await withinDeadline(request(current, { address: chosen.address, family: chosen.family || net.isIP(chosen.address), servername: host, timeoutMs: Math.min(timeoutMs, remainingMs), maxBytes }), remainingMs);
+      const result = await withinDeadline(request(current, {
+        address: chosen.address,
+        family: chosen.family || net.isIP(chosen.address),
+        servername: host,
+        timeoutMs: Math.min(timeoutMs, remainingMs),
+        maxBytes,
+      }), remainingMs);
       const headers = result.headers || {};
       if (headers['content-encoding'] && String(headers['content-encoding']).toLowerCase() !== 'identity') throw fail('UNSUPPORTED_CONTENT_ENCODING');
-      if (redirectCodes.has(result.statusCode)) {
+
+      if (REDIRECT_STATUS_CODES.has(result.statusCode)) {
         if (hop >= maxRedirects) throw fail('TOO_MANY_REDIRECTS');
-        const location = headers.location; if (typeof location !== 'string' || location.length > 4096) throw fail('FETCH_FAILED');
-        let next; try { next = validateTargetUrl(new URL(location, current).href); } catch (e) { throw e.code ? e : fail('INVALID_URL'); }
-        redirects.push(safeUrl(current)); current = next; continue;
+        const location = headers.location;
+        if (typeof location !== 'string' || location.length > 4096) throw fail('FETCH_FAILED');
+
+        let next;
+        try {
+          next = validateTargetUrl(new URL(location, current).href);
+        } catch (error) {
+          throw error.code ? error : fail('INVALID_URL');
+        }
+        redirects.push(safeUrl(current));
+        current = next;
+        continue;
       }
+
       if (result.statusCode < 200 || result.statusCode >= 300) throw fail('HTTP_STATUS');
       if (result.body.length > maxBytes) throw fail('TOO_LARGE');
-      return { finalUrl: current.href, redirects, contentType: String(headers['content-type'] || '').split(';')[0].trim().toLowerCase(), body: result.body, responseBytes: result.responseBytes ?? result.body.length };
+      return {
+        finalUrl: current.href,
+        redirects,
+        contentType: String(headers['content-type'] || '').split(';')[0].trim().toLowerCase(),
+        body: result.body,
+        responseBytes: result.responseBytes ?? result.body.length,
+      };
     }
   };
 }
-function safeUrl(url) { const u = new URL(url); u.username = ''; u.password = ''; u.search = ''; u.hash = ''; return u.href; }
-function decodeEntities(s) { return s.replace(/&(?:amp|lt|gt|quot|apos|nbsp);|&#(?:\d+|x[\da-f]+);/gi, entity => { const map = { '&amp;':'&','&lt;':'<','&gt;':'>','&quot;':'"','&apos;':"'",'&nbsp;':' ' }; if (map[entity.toLowerCase()] !== undefined) return map[entity.toLowerCase()]; const n = entity[2]?.toLowerCase() === 'x' ? parseInt(entity.slice(3,-1),16) : parseInt(entity.slice(2,-1),10); return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : ' '; }); }
+function safeUrl(url) {
+  const safe = new URL(url);
+  safe.username = '';
+  safe.password = '';
+  safe.search = '';
+  safe.hash = '';
+  return safe.href;
+}
+
+function decodeEntities(source) {
+  const namedEntities = {
+    '&amp;': '&',
+    '&lt;': '<',
+    '&gt;': '>',
+    '&quot;': '"',
+    '&apos;': "'",
+    '&nbsp;': ' ',
+  };
+  return source.replace(/&(?:amp|lt|gt|quot|apos|nbsp);|&#(?:\d+|x[\da-f]+);/gi, (entity) => {
+    const normalizedEntity = entity.toLowerCase();
+    if (namedEntities[normalizedEntity] !== undefined) return namedEntities[normalizedEntity];
+
+    const codePoint = entity[2]?.toLowerCase() === 'x'
+      ? parseInt(entity.slice(3, -1), 16)
+      : parseInt(entity.slice(2, -1), 10);
+    return codePoint > 0 && codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : ' ';
+  });
+}
 export function extractDocument(body, contentType, maxChars = 60_000) {
   if (!['text/html','application/xhtml+xml','text/plain'].includes(contentType)) throw fail('UNSUPPORTED_CONTENT_TYPE');
-  let source = Buffer.isBuffer(body) ? body.toString('utf8') : String(body ?? ''); let title = '';
+  let source = Buffer.isBuffer(body) ? body.toString('utf8') : String(body ?? '');
+  let title = '';
+
   if (contentType !== 'text/plain') {
-    title = decodeEntities((source.match(/<title\b[^>]*>([\s\S]*?)<\/title\s*>/i)?.[1] || '').replace(/<[^>]*>/g,' ')).replace(/\s+/g,' ').trim().slice(0,300);
+    const rawTitle = source.match(/<title\b[^>]*>([\s\S]*?)<\/title\s*>/i)?.[1] || '';
+    title = decodeEntities(rawTitle.replace(/<[^>]*>/g, ' '))
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 300);
     source = source.replace(/<title\b[^>]*>[\s\S]*?<\/title\s*>/gi, ' ');
-    source = source.replace(/<!--[\s\S]*?-->/g,' ').replace(/<(script|style|noscript|template|svg|iframe|canvas|object|nav|footer|header|form)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,' ').replace(/<(script|style|noscript|template|svg|iframe|canvas|object|nav|footer|header|form)\b[^>]*\/?>/gi,' ').replace(/<[^>]*>/g,' ');
+    source = source
+      .replace(/<!--[\s\S]*?-->/g, ' ')
+      .replace(/<(script|style|noscript|template|svg|iframe|canvas|object|nav|footer|header|form)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ')
+      .replace(/<(script|style|noscript|template|svg|iframe|canvas|object|nav|footer|header|form)\b[^>]*\/?>/gi, ' ')
+      .replace(/<[^>]*>/g, ' ');
   }
-  const full = decodeEntities(source).replace(/\s+/gu,' ').trim(); const text = full.slice(0, Math.max(0,maxChars));
+
+  const full = decodeEntities(source).replace(/\s+/gu, ' ').trim();
+  const text = full.slice(0, Math.max(0, maxChars));
   const complete = text.length === full.length;
-  return { title, text, extraction: { complete, analyzedChars: text.length, sourceChars: full.length, omittedChars: full.length - text.length, reason: complete ? null : 'character_limit' } };
+  return {
+    title,
+    text,
+    extraction: {
+      complete,
+      analyzedChars: text.length,
+      sourceChars: full.length,
+      omittedChars: full.length - text.length,
+      reason: complete ? null : 'character_limit',
+    },
+  };
 }
 
 function parseAttributes(tag) {
@@ -158,14 +325,19 @@ function parseAttributes(tag) {
   const source = tag.replace(/^<\w+/, '').replace(/\/?\s*>$/, '');
   const pattern = /([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
   let match;
-  while ((match = pattern.exec(source))) attrs[match[1].toLowerCase()] = decodeEntities(match[2] ?? match[3] ?? match[4] ?? '');
+  while ((match = pattern.exec(source))) {
+    const name = match[1].toLowerCase();
+    const value = match[2] ?? match[3] ?? match[4] ?? '';
+    attrs[name] = decodeEntities(value);
+  }
   return attrs;
 }
 function safeReference(value, base) {
   try {
     const url = new URL(value, base);
     if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return null;
-    url.search = ''; url.hash = '';
+    url.search = '';
+    url.hash = '';
     return url;
   } catch { return null; }
 }

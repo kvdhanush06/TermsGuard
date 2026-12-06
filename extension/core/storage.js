@@ -9,8 +9,7 @@
  * telemetry. Settings always record which provider ran and whether the run
  * was local, so the UI can answer "who saw this document?".
  *
- * Everything in storage can be removed, and "delete everything" is a single
- * documented call.
+ * `deleteAllData` removes every managed key with one storage operation.
  */
 
 import { sanitizeStore, STORAGE_KEY, pruneStore } from './history.js';
@@ -38,7 +37,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   retentionDays: 90,
 });
 
-const storageGet = (keys) => new Promise((resolve, reject) => {
+const getStorageValues = (keys) => new Promise((resolve, reject) => {
   chrome.storage.local.get(keys, (result) => {
     const lastError = chrome.runtime?.lastError;
     if (lastError) {
@@ -50,7 +49,7 @@ const storageGet = (keys) => new Promise((resolve, reject) => {
     resolve(result);
   });
 });
-const storageSet = (items) => new Promise((resolve, reject) => {
+const setStorageValues = (items) => new Promise((resolve, reject) => {
   chrome.storage.local.set(items, () => {
     const lastError = chrome.runtime?.lastError;
     if (lastError) {
@@ -66,7 +65,7 @@ const storageSet = (items) => new Promise((resolve, reject) => {
     resolve();
   });
 });
-const storageRemove = (keys) => new Promise((resolve, reject) => chrome.storage.local.remove(keys, () => {
+const removeStorageValues = (keys) => new Promise((resolve, reject) => chrome.storage.local.remove(keys, () => {
   const lastError = chrome.runtime?.lastError;
   if (lastError) {
     const error = new Error(`Browser storage delete failed: ${String(lastError.message ?? lastError)}`);
@@ -80,7 +79,7 @@ let historyMutationQueue = Promise.resolve();
 
 /** Reads settings, merging over defaults and discarding malformed values. */
 export async function getSettings() {
-  const stored = await storageGet(SETTINGS_KEY);
+  const stored = await getStorageValues(SETTINGS_KEY);
   const raw = stored?.[SETTINGS_KEY];
   if (!raw || typeof raw !== 'object') return { ...DEFAULT_SETTINGS };
   return sanitizeSettings(raw);
@@ -88,56 +87,64 @@ export async function getSettings() {
 
 export async function saveSettings(patch) {
   const next = sanitizeSettings({ ...(await getSettings()), ...patch });
-  await storageSet({ [SETTINGS_KEY]: next });
+  await setStorageValues({ [SETTINGS_KEY]: next });
   return next;
 }
 
 /** Coerces stored settings into a valid, bounded shape. */
-export function sanitizeSettings(raw = {}) {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) raw = {};
-  const out = { ...DEFAULT_SETTINGS };
+export function sanitizeSettings(storedSettings = {}) {
+  if (!storedSettings || typeof storedSettings !== 'object' || Array.isArray(storedSettings)) {
+    storedSettings = {};
+  }
+  const settings = { ...DEFAULT_SETTINGS };
 
-  const schemaVersion = Number(raw?.schemaVersion ?? 1);
+  const schemaVersion = Number(storedSettings.schemaVersion ?? 1);
   if (!Number.isInteger(schemaVersion) || schemaVersion < 1 || schemaVersion > SETTINGS_SCHEMA_VERSION) {
     return { ...DEFAULT_SETTINGS };
   }
 
-  if (Array.isArray(raw.providerOrder)) {
-    out.providerOrder = raw.providerOrder.filter((id) => typeof id === 'string').slice(0, 8);
+  if (Array.isArray(storedSettings.providerOrder)) {
+    settings.providerOrder = storedSettings.providerOrder
+      .filter((id) => typeof id === 'string')
+      .slice(0, 8);
   }
-  if (out.providerOrder.length === 0) out.providerOrder = [...DEFAULT_SETTINGS.providerOrder];
+  if (settings.providerOrder.length === 0) {
+    settings.providerOrder = [...DEFAULT_SETTINGS.providerOrder];
+  }
 
-  if (raw.apiKeys && typeof raw.apiKeys === 'object') {
-    for (const [id, key] of Object.entries(raw.apiKeys)) {
-      if (typeof key === 'string' && key.trim()) out.apiKeys[id] = key.trim().slice(0, 300);
+  if (storedSettings.apiKeys && typeof storedSettings.apiKeys === 'object') {
+    for (const [id, key] of Object.entries(storedSettings.apiKeys)) {
+      if (typeof key === 'string' && key.trim()) settings.apiKeys[id] = key.trim().slice(0, 300);
     }
   }
-  if (raw.models && typeof raw.models === 'object') {
-    for (const [id, model] of Object.entries(raw.models)) {
-      if (typeof model === 'string' && model.trim()) out.models[id] = model.trim().slice(0, 120);
+  if (storedSettings.models && typeof storedSettings.models === 'object') {
+    for (const [id, model] of Object.entries(storedSettings.models)) {
+      if (typeof model === 'string' && model.trim()) settings.models[id] = model.trim().slice(0, 120);
     }
   }
-  if (raw.providerConsents && typeof raw.providerConsents === 'object') {
+  if (storedSettings.providerConsents && typeof storedSettings.providerConsents === 'object') {
     for (const id of ['groq', 'openai', 'gemini']) {
-      const consent = raw.providerConsents[id];
+      const consent = storedSettings.providerConsents[id];
       const grantedAt = Number(consent?.grantedAt);
       if (consent?.version === 1 && Number.isFinite(grantedAt) && grantedAt > 0 && grantedAt <= Date.now()) {
-        out.providerConsents[id] = { version: 1, grantedAt: Math.round(grantedAt) };
+        settings.providerConsents[id] = { version: 1, grantedAt: Math.round(grantedAt) };
       }
     }
   }
   for (const flag of ['localOnly', 'notifyOnChange', 'notifyOnHighRisk', 'autoAnalyze', 'highlightPage']) {
-    if (typeof raw[flag] === 'boolean') out[flag] = raw[flag];
+    if (typeof storedSettings[flag] === 'boolean') settings[flag] = storedSettings[flag];
   }
-  const days = Number(raw.retentionDays);
-  if (Number.isFinite(days) && days > 0) out.retentionDays = Math.min(365, Math.round(days));
+  const retentionDays = Number(storedSettings.retentionDays);
+  if (Number.isFinite(retentionDays) && retentionDays > 0) {
+    settings.retentionDays = Math.min(365, Math.round(retentionDays));
+  }
 
-  return out;
+  return settings;
 }
 
 /** Reads and repairs the policy history store. */
 export async function getHistoryStore() {
-  const stored = await storageGet(STORAGE_KEY);
+  const stored = await getStorageValues(STORAGE_KEY);
   const repaired = sanitizeStore(stored?.[STORAGE_KEY]);
   const settings = await getSettings();
   const pruned = pruneStore(repaired, undefined, settings.retentionDays);
@@ -145,17 +152,21 @@ export async function getHistoryStore() {
 }
 
 export async function saveHistoryStore(store) {
-  await storageSet({ [STORAGE_KEY]: store ?? {} });
+  await setStorageValues({ [STORAGE_KEY]: store ?? {} });
 }
 
 /** Serialized read-modify-write prevents two simultaneous analyses from losing one history update. */
-export function updateHistoryStore(mutator) {
+export function updateHistoryStore(update) {
   const operation = historyMutationQueue.then(async () => {
     const store = await getHistoryStore();
-    const outcome = await mutator(store);
-    const nextStore = outcome && typeof outcome === 'object' && outcome.store ? outcome.store : store;
+    const updateResult = await update(store);
+    const nextStore = updateResult && typeof updateResult === 'object' && updateResult.store
+      ? updateResult.store
+      : store;
     await saveHistoryStore(nextStore);
-    return outcome && typeof outcome === 'object' && Object.hasOwn(outcome, 'value') ? outcome.value : outcome;
+    return updateResult && typeof updateResult === 'object' && Object.hasOwn(updateResult, 'value')
+      ? updateResult.value
+      : updateResult;
   });
   historyMutationQueue = operation.catch(() => {});
   return operation;
@@ -234,11 +245,11 @@ export async function exportLocalData() {
  */
 export async function deleteAllData() {
   const operation = historyMutationQueue.then(async () => {
-    const all = await storageGet(null);
+    const all = await getStorageValues(null);
     const removable = Object.keys(all ?? {}).filter(
       (key) => key === STORAGE_KEY || key === SETTINGS_KEY || key === THEME_KEY || key.startsWith(LEGACY_URL_PREFIX),
     );
-    if (removable.length) await storageRemove(removable);
+    if (removable.length) await removeStorageValues(removable);
     return removable;
   });
   historyMutationQueue = operation.catch(() => {});
@@ -247,7 +258,7 @@ export async function deleteAllData() {
 
 /** Approximate size of stored data, for the privacy readout in options. */
 export async function getStorageFootprint() {
-  const all = await storageGet(null);
+  const all = await getStorageValues(null);
   let bytes = 0;
   for (const [key, value] of Object.entries(all ?? {})) {
     bytes += key.length + JSON.stringify(value ?? null).length;

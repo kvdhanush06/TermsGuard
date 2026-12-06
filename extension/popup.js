@@ -28,7 +28,7 @@ const MAX_CARE_ITEMS = 8;
 const MAX_CLAUSES = 24;
 const MAX_EVIDENCE = 4;
 
-const el = (id) => document.getElementById(id);
+const getElementById = (id) => document.getElementById(id);
 
 /** Everything the current render depends on. */
 const state = {
@@ -123,7 +123,7 @@ function prefersDark() {
 
 function applyTheme(darkMode) {
   document.body.classList.toggle('dark', darkMode);
-  const button = el('theme-toggle');
+  const button = getElementById('theme-toggle');
   if (!button) return;
   button.setAttribute('aria-pressed', String(darkMode));
   button.setAttribute('aria-label', darkMode ? 'Switch to light theme' : 'Switch to dark theme');
@@ -156,21 +156,21 @@ const VIEWS = ['view-loading', 'view-unsupported', 'view-empty', 'view-error'];
 /** Shows exactly one state view, or the report when `name` is 'report'. */
 function showView(name) {
   for (const id of VIEWS) {
-    const node = el(id);
+    const node = getElementById(id);
     if (node) node.hidden = id !== name;
   }
-  const report = el('report');
+  const report = getElementById('report');
   if (report) report.hidden = name !== 'report';
-  const toolbar = el('toolbar');
+  const toolbar = getElementById('toolbar');
   if (toolbar) toolbar.hidden = name !== 'report';
-  const footer = el('app-footer');
+  const footer = getElementById('app-footer');
   if (footer) footer.hidden = name !== 'report';
-  if (name === 'view-loading') el('view-loading')?.setAttribute('aria-busy', 'true');
-  else el('view-loading')?.setAttribute('aria-busy', 'false');
+  if (name === 'view-loading') getElementById('view-loading')?.setAttribute('aria-busy', 'true');
+  else getElementById('view-loading')?.setAttribute('aria-busy', 'false');
 }
 
 function setStatus(message, kind = '') {
-  const node = el('status');
+  const node = getElementById('status');
   if (!node) return;
   node.textContent = message;
   node.className = `status ${kind}`.trim();
@@ -575,7 +575,7 @@ function renderHistory() {
 /** Assembles the whole report in the required order: a -> j. */
 function renderReport() {
   const analysis = state.analysis;
-  const report = el('report');
+  const report = getElementById('report');
   if (!report || !analysis) return;
 
   report.innerHTML = [
@@ -591,7 +591,7 @@ function renderReport() {
     renderHistory(),
   ].join('');
 
-  const hostLabel = el('footer-host');
+  const hostLabel = getElementById('footer-host');
   if (hostLabel) hostLabel.textContent = state.host ? `Data for ${state.host}` : '';
   showView('report');
   applyFilter();
@@ -609,7 +609,7 @@ function renderReport() {
  * keeps the escaping guarantees of the original render intact.
  */
 function applyFilter() {
-  const report = el('report');
+  const report = getElementById('report');
   if (!report) return 0;
   const query = state.query.trim().toLowerCase();
   const nodes = report.querySelectorAll('[data-search]');
@@ -787,7 +787,7 @@ async function load() {
   // A chrome:// or extension page has no document to read: say so plainly
   // instead of showing a misleading "no analysis" empty state.
   if (url && !isHttpUrl(url)) {
-    const detail = el('unsupported-detail');
+    const detail = getElementById('unsupported-detail');
     if (detail) {
       detail.innerHTML = `TermsGuard can only read web pages. This tab is <code>${escapeHtml(url.split(':')[0])}:</code> and has no policy document.`;
     }
@@ -816,8 +816,8 @@ async function load() {
 
 /** Take a user-requested, current-page snapshot of browser-visible resource timing. */
 async function observePageResources() {
-  const output = el('resource-observation');
-  const button = el('observe-resources');
+  const output = getElementById('resource-observation');
+  const button = getElementById('observe-resources');
   if (!output || !button) return;
   button.disabled = true;
   output.textContent = 'Reading the browser-visible resource snapshot…';
@@ -843,7 +843,7 @@ async function observePageResources() {
 
 /** Renders a recoverable error with a detail line and a retry affordance. */
 function showError(response) {
-  const detail = el('error-detail');
+  const detail = getElementById('error-detail');
   const code = String(response?.error ?? 'UNKNOWN');
   const messages = {
     INVALID_URL: 'This URL cannot be analysed.',
@@ -866,7 +866,7 @@ function showError(response) {
  * pokes the content script, then re-reads the stored report.
  */
 async function retryAnalysis() {
-  const button = el('retry-analyze');
+  const button = getElementById('retry-analyze');
   if (button) {
     button.disabled = true;
     button.textContent = 'Analysing\u2026';
@@ -914,11 +914,11 @@ function openExtensionPage(page, params = {}) {
 
 /** Compares the two versions selected in the history controls. */
 function runCompare() {
-  const output = el('compare-output');
+  const output = getElementById('compare-output');
   if (!output) return;
 
-  const olderSelect = el('compare-older');
-  const newerSelect = el('compare-newer');
+  const olderSelect = getElementById('compare-older');
+  const newerSelect = getElementById('compare-newer');
   const older = state.timeline[Number(olderSelect?.value ?? 1)];
   const newer = state.timeline[Number(newerSelect?.value ?? 0)];
 
@@ -962,7 +962,7 @@ async function deleteSiteData() {
     setStatus('There is nothing stored for this tab.', 'error');
     return;
   }
-  const button = el('delete-site');
+  const button = getElementById('delete-site');
   if (button) {
     button.disabled = true;
     button.textContent = 'Deleting\u2026';
@@ -1015,9 +1015,9 @@ async function onReportClick(event) {
     // Re-render is cheaper and safer than hand-toggling 20 nodes, and it keeps
     // the collapsed/expanded state in one place: `state.showAbsent`.
     state.showAbsent = !state.showAbsent;
-    const scroll = el('app')?.scrollTop ?? 0;
+    const scroll = getElementById('app')?.scrollTop ?? 0;
     renderReport();
-    if (el('app')) el('app').scrollTop = scroll;
+    if (getElementById('app')) getElementById('app').scrollTop = scroll;
   }
 }
 
@@ -1034,19 +1034,19 @@ function openOptions() {
 }
 
 function wireEvents() {
-  el('theme-toggle')?.addEventListener('click', toggleTheme);
-  el('options-btn')?.addEventListener('click', openOptions);
-  el('empty-options')?.addEventListener('click', openOptions);
-  el('retry-analyze')?.addEventListener('click', retryAnalysis);
-  el('observe-resources')?.addEventListener('click', observePageResources);
-  el('error-retry')?.addEventListener('click', load);
-  el('unsupported-retry')?.addEventListener('click', load);
-  el('delete-site')?.addEventListener('click', deleteSiteData);
+  getElementById('theme-toggle')?.addEventListener('click', toggleTheme);
+  getElementById('options-btn')?.addEventListener('click', openOptions);
+  getElementById('empty-options')?.addEventListener('click', openOptions);
+  getElementById('retry-analyze')?.addEventListener('click', retryAnalysis);
+  getElementById('observe-resources')?.addEventListener('click', observePageResources);
+  getElementById('error-retry')?.addEventListener('click', load);
+  getElementById('unsupported-retry')?.addEventListener('click', load);
+  getElementById('delete-site')?.addEventListener('click', deleteSiteData);
 
-  const report = el('report');
+  const report = getElementById('report');
   report?.addEventListener('click', onReportClick);
 
-  const search = el('search-input');
+  const search = getElementById('search-input');
   search?.addEventListener('input', () => {
     state.query = search.value ?? '';
     applyFilter();

@@ -11,7 +11,7 @@ import { escapeHtml } from './core/util.js';
 
 const THEME_KEY = 'prefs';
 
-const el = (id) => document.getElementById(id);
+const getElementById = (id) => document.getElementById(id);
 
 const storageGet = (keys) => new Promise((resolve) => chrome.storage.local.get(keys, resolve));
 const storageSet = (items) => new Promise((resolve) => chrome.storage.local.set(items, resolve));
@@ -37,7 +37,7 @@ let settings = null;
 let apiKeys = {};
 
 function setStatus(message, kind = '') {
-  const node = el('status');
+  const node = getElementById('status');
   node.textContent = message;
   node.className = `status ${kind}`.trim();
 }
@@ -79,7 +79,7 @@ function orderedProviders() {
 }
 
 function renderProviders() {
-  const list = el('provider-list');
+  const list = getElementById('provider-list');
   list.innerHTML = '';
 
   orderedProviders().forEach((id, index, all) => {
@@ -132,7 +132,7 @@ function renderProviders() {
 function syncKeyInputs() {
   for (const entry of PROVIDER_CATALOG) {
     if (!entry.requiresKey) continue;
-    const input = el(`key-${entry.id}`);
+    const input = getElementById(`key-${entry.id}`);
     if (input) input.value = apiKeys[entry.id] ?? '';
   }
 }
@@ -151,19 +151,19 @@ function moveProvider(id, delta) {
 async function refreshFootprint() {
   const response = await sendMessage({ action: 'getStorageFootprint' });
   if (!response?.ok) {
-    el('footprint').textContent = 'Stored data: unavailable.';
+    getElementById('footprint').textContent = 'Stored data: unavailable.';
     return;
   }
   const kb = (response.bytes / 1024).toFixed(1);
   const docs = response.documents ?? 0;
-  el('footprint').textContent =
+  getElementById('footprint').textContent =
     `Stored locally: ${docs} document${docs === 1 ? '' : 's'}, about ${kb} KB across ${response.keys} key${response.keys === 1 ? '' : 's'}. `
     + 'Nothing is sent to a TermsGuard server, because there is no TermsGuard server.';
 }
 
 function applyTheme(dark) {
   document.body.classList.toggle('dark', dark);
-  el('theme-toggle').innerHTML = dark ? '&#9788;' : '&#9789;';
+  getElementById('theme-toggle').innerHTML = dark ? '&#9788;' : '&#9789;';
 }
 
 async function init() {
@@ -175,18 +175,18 @@ async function init() {
   await loadSettings();
   renderProviders();
 
-  el('local-only').checked = Boolean(settings.localOnly);
-  el('retention').value = String(settings.retentionDays ?? 90);
-  el('highlight-page').checked = settings.highlightPage !== false;
-  el('notify-on-change').checked = settings.notifyOnChange !== false;
-  el('notify-on-high').checked = settings.notifyOnHighRisk !== false;
+  getElementById('local-only').checked = Boolean(settings.localOnly);
+  getElementById('retention').value = String(settings.retentionDays ?? 90);
+  getElementById('highlight-page').checked = settings.highlightPage !== false;
+  getElementById('notify-on-change').checked = settings.notifyOnChange !== false;
+  getElementById('notify-on-high').checked = settings.notifyOnHighRisk !== false;
 
-  el('version-line').textContent =
+  getElementById('version-line').textContent =
     `TermsGuard ${chrome.runtime.getManifest().version} - all analysis is stored in this browser only.`;
 
   await refreshFootprint();
 
-  el('export-data').addEventListener('click', async () => {
+  getElementById('export-data').addEventListener('click', async () => {
     const response = await sendMessage({ action: 'exportLocalData' });
     if (!response?.ok || !response.data) {
       setStatus('Could not export local data. Try reloading the extension.', 'error');
@@ -203,7 +203,7 @@ async function init() {
   });
 
   // --- Provider list interactions ---
-  el('provider-list').addEventListener('click', (event) => {
+  getElementById('provider-list').addEventListener('click', (event) => {
     const button = event.target.closest('button[data-act]');
     if (!button) return;
     const id = button.closest('.provider').dataset.id;
@@ -212,14 +212,14 @@ async function init() {
     else if (button.dataset.act === 'down') moveProvider(id, 1);
     else if (button.dataset.act === 'clear') {
       delete apiKeys[id];
-      const input = el(`key-${id}`);
+      const input = getElementById(`key-${id}`);
       if (input) input.value = '';
       void persist({ apiKeys: { ...apiKeys } });
       setStatus('API key removed.', 'ok');
     }
   });
 
-  el('provider-list').addEventListener('change', async (event) => {
+  getElementById('provider-list').addEventListener('change', async (event) => {
     const input = event.target;
     if (!(input instanceof HTMLInputElement) || input.dataset.act !== 'consent') return;
     const id = input.closest('.provider')?.dataset.id;
@@ -234,7 +234,7 @@ async function init() {
   });
 
   // Keys and models are written on blur so a partial value is never stored.
-  el('provider-list').addEventListener('blur', (event) => {
+  getElementById('provider-list').addEventListener('blur', (event) => {
     const target = event.target;
     if (!(target instanceof HTMLInputElement)) return;
     const id = target.closest('.provider')?.dataset.id;
@@ -260,7 +260,7 @@ async function init() {
   }, true);
 
   // Drag and drop reordering.
-  el('provider-list').addEventListener('dragstart', (event) => {
+  getElementById('provider-list').addEventListener('dragstart', (event) => {
     const item = event.target.closest('.provider');
     if (!item) return;
     event.dataTransfer.effectAllowed = 'move';
@@ -268,9 +268,9 @@ async function init() {
     item.classList.add('is-dragging');
   });
 
-  el('provider-list').addEventListener('dragover', (event) => event.preventDefault());
+  getElementById('provider-list').addEventListener('dragover', (event) => event.preventDefault());
 
-  el('provider-list').addEventListener('drop', (event) => {
+  getElementById('provider-list').addEventListener('drop', (event) => {
     event.preventDefault();
     const dragged = event.dataTransfer.getData('text/plain');
     const targetItem = event.target.closest('.provider');
@@ -285,19 +285,19 @@ async function init() {
     setStatus('Provider order saved.', 'ok');
   });
 
-  el('provider-list').addEventListener('dragend', (event) => {
+  getElementById('provider-list').addEventListener('dragend', (event) => {
     event.target.closest('.provider')?.classList.remove('is-dragging');
   });
 
   // --- Privacy controls ---
-  el('local-only').addEventListener('change', async (event) => {
+  getElementById('local-only').addEventListener('change', async (event) => {
     await persist({ localOnly: event.target.checked });
     setStatus(event.target.checked
       ? 'Local only mode on. Documents will not be sent to any provider.'
       : 'Local only mode off.', 'ok');
   });
 
-  el('retention').addEventListener('change', async (event) => {
+  getElementById('retention').addEventListener('change', async (event) => {
     await persist({ retentionDays: Number(event.target.value) });
     setStatus('Retention period saved.', 'ok');
   });
@@ -307,13 +307,13 @@ async function init() {
     ['notify-on-change', 'notifyOnChange'],
     ['notify-on-high', 'notifyOnHighRisk'],
   ]) {
-    el(id).addEventListener('change', async (event) => {
+    getElementById(id).addEventListener('change', async (event) => {
       await persist({ [key]: event.target.checked });
     });
   }
 
   // --- Deletion ---
-  el('delete-all').addEventListener('click', async () => {
+  getElementById('delete-all').addEventListener('click', async () => {
     if (!globalThis.confirm('Delete all TermsGuard data stored in this browser? This cannot be undone.')) return;
     const response = await sendMessage({ action: 'deleteAllData' });
     if (response?.ok) {
@@ -326,7 +326,7 @@ async function init() {
     }
   });
 
-  el('theme-toggle').addEventListener('click', async () => {
+  getElementById('theme-toggle').addEventListener('click', async () => {
     const dark = !document.body.classList.contains('dark');
     applyTheme(dark);
     await storageSet({ [THEME_KEY]: { darkMode: dark } });

@@ -30,7 +30,7 @@ import { escapeHtml } from './core/util.js';
 
 const THEME_KEY = 'prefs';
 
-const el = (id) => document.getElementById(id);
+const getElementById = (id) => document.getElementById(id);
 
 /** Promise wrapper around the callback-style extension messaging API. */
 function sendMessage(message) {
@@ -98,19 +98,19 @@ function normalizeHost(value) {
 }
 
 function setStatus(message) {
-  const node = el('status');
+  const node = getElementById('status');
   if (!node) return;
   node.textContent = message;
   node.hidden = !message;
 }
 
 function show(sectionId) {
-  const node = el(sectionId);
+  const node = getElementById(sectionId);
   if (node) node.hidden = false;
 }
 
 function showFatal(heading, message) {
-  const node = el('fatal');
+  const node = getElementById('fatal');
   if (!node) return;
   node.innerHTML = `
     <h2>${escapeHtml(heading)}</h2>
@@ -127,7 +127,7 @@ function showFatal(heading, message) {
 
 function applyTheme(dark) {
   document.body.classList.toggle('dark', dark);
-  const toggle = el('theme-toggle');
+  const toggle = getElementById('theme-toggle');
   if (toggle) {
     toggle.textContent = dark ? '\u{1F319}' : '\u2600';
     toggle.setAttribute('aria-pressed', String(dark));
@@ -147,7 +147,7 @@ async function initTheme() {
 }
 
 function wireTheme() {
-  el('theme-toggle')?.addEventListener('click', async () => {
+  getElementById('theme-toggle')?.addEventListener('click', async () => {
     const dark = !document.body.classList.contains('dark');
     applyTheme(dark);
     try {
@@ -166,17 +166,17 @@ function wireTheme() {
 function renderOverview(profile) {
   const host = textOr(profile?.host ?? state.host, 'Unknown site');
   document.title = `${host} - TermsGuard trust profile`;
-  el('page-title').textContent = host;
+  getElementById('page-title').textContent = host;
 
   const risk = profile?.overallRisk ?? null;
   const documents = Object.values(profile?.documents ?? {});
-  const reportLink = el('site-report-link');
+  const reportLink = getElementById('site-report-link');
   const primary = documents[0]?.url;
 
   reportLink.hidden = !primary;
   if (primary) reportLink.href = `report.html?url=${encodeURIComponent(primary)}`;
 
-  el('overview-body').innerHTML = `
+  getElementById('overview-body').innerHTML = `
     <div class="overview-head">
       <div>
         <p class="host-name">${escapeHtml(host)}</p>
@@ -251,7 +251,7 @@ function renderDocuments(profile) {
     `
     : '';
 
-  el('document-slots').innerHTML = SLOTS.map((slot) => renderSlot(slot, profile)).join('') + others;
+  getElementById('document-slots').innerHTML = SLOTS.map((slot) => renderSlot(slot, profile)).join('') + others;
   show('documents');
 }
 
@@ -270,7 +270,7 @@ function renderTrackers(profile) {
   const trackers = profile?.trackers ?? { scanned: false, count: 0, categories: [], vendors: [] };
 
   if (!trackers.scanned) {
-    el('tracker-body').innerHTML = `
+    getElementById('tracker-body').innerHTML = `
       <p class="notice"><strong>Tracker scanning not run for this site.</strong>
         TermsGuard has no cookie or tracker scan result stored for
         ${escapeHtml(textOr(profile?.host ?? state.host, 'this site'))}, so the number of trackers is
@@ -286,7 +286,7 @@ function renderTrackers(profile) {
     .map((item) => `<li><span class="tag">${escapeHtml(String(item))}</span></li>`)
     .join('')}</ul>`;
 
-  el('tracker-body').innerHTML = `
+  getElementById('tracker-body').innerHTML = `
     <p class="tally">${escapeHtml(plural(Number(trackers.count ?? vendors.length), 'tracker'))} detected.</p>
     ${categories.length
       ? `<h3>Categories</h3>${tags(categories)}`
@@ -307,13 +307,13 @@ function renderGroups(profile) {
   const groups = Array.isArray(profile?.groups) ? profile.groups : [];
 
   if (!groups.length) {
-    el('group-list').innerHTML =
+    getElementById('group-list').innerHTML =
       '<p class="notice"><strong>No category data.</strong> This profile has no stored analyses to summarise.</p>';
     show('data');
     return;
   }
 
-  el('group-list').innerHTML = groups.map((group) => {
+  getElementById('group-list').innerHTML = groups.map((group) => {
     const items = Array.isArray(group.items) ? group.items : [];
     const count = Number(group.count ?? items.length);
     const total = Number(group.total ?? 0);
@@ -344,7 +344,7 @@ function renderGroups(profile) {
 function renderRiskAreas(profile) {
   const areas = Array.isArray(profile?.riskAreas) ? profile.riskAreas : [];
 
-  el('risk-body').innerHTML = areas.length
+  getElementById('risk-body').innerHTML = areas.length
     ? `<ul class="plain-list">${areas.map((area) => `
         <li>
           <span class="item-name">${escapeHtml(textOr(area.label, categoryLabel(area.id)))}</span>
@@ -373,7 +373,7 @@ function renderRights(profile) {
     ? `<ul class="tag-row">${missing.map((label) => `<li><span class="tag tag-absent">${escapeHtml(label)}</span></li>`).join('')}</ul>`
     : '<p class="muted-line">Every user right TermsGuard checks was found.</p>';
 
-  el('rights-body').innerHTML = `
+  getElementById('rights-body').innerHTML = `
     <h3>Rights this site mentions</h3>
     ${granted}
     <h3>Rights never mentioned</h3>
@@ -420,7 +420,7 @@ function renderHistoryRow(entry) {
 
 function renderHistory(profile) {
   const history = Array.isArray(profile?.history) ? profile.history : [];
-  el('history-rows').innerHTML = history.length
+  getElementById('history-rows').innerHTML = history.length
     ? history.map(renderHistoryRow).join('')
     : '<tr><td colspan="5" class="muted-line">No stored versions for this site yet.</td></tr>';
   show('history');
@@ -504,7 +504,7 @@ function renderComparison(comparison) {
     overall = `<p class="notice">${head}${caveat}</p>`;
   }
 
-  el('comparison-output').innerHTML = `
+  getElementById('comparison-output').innerHTML = `
     <div class="table-scroll" role="region" aria-labelledby="h-compare" tabindex="0">
       <table class="compare-table">
         <caption class="visually-hidden">Privacy comparison of ${escapeHtml(labelA)} and ${escapeHtml(labelB)}</caption>
@@ -571,9 +571,9 @@ async function copyText(text) {
 
 /** Runs the comparison and renders the result. */
 async function runComparison() {
-  const status = el('compare-status');
-  const hostA = el('side-a')?.value ?? '';
-  const hostB = el('side-b')?.value ?? '';
+  const status = getElementById('compare-status');
+  const hostA = getElementById('side-a')?.value ?? '';
+  const hostB = getElementById('side-b')?.value ?? '';
 
   if (!hostA || !hostB) {
     if (status) status.textContent = 'Choose two services to compare.';
@@ -589,27 +589,27 @@ async function runComparison() {
 
   if (!sides.a || !sides.b) {
     state.comparison = null;
-    el('copy-comparison').disabled = true;
-    el('comparison-output').innerHTML = '';
+    getElementById('copy-comparison').disabled = true;
+    getElementById('comparison-output').innerHTML = '';
     if (status) status.textContent = 'Could not load both profiles. Reopen the extension and try again.';
     return;
   }
 
   state.comparison = compareServices(sides.a, sides.b);
   renderComparison(state.comparison);
-  el('copy-comparison').disabled = false;
+  getElementById('copy-comparison').disabled = false;
   if (status) status.textContent = '';
 }
 
 function wireComparison() {
-  el('compare-form')?.addEventListener('submit', (event) => {
+  getElementById('compare-form')?.addEventListener('submit', (event) => {
     event.preventDefault();
     void runComparison();
   });
 
-  el('swap-sides')?.addEventListener('click', () => {
-    const a = el('side-a');
-    const b = el('side-b');
+  getElementById('swap-sides')?.addEventListener('click', () => {
+    const a = getElementById('side-a');
+    const b = getElementById('side-b');
     if (!a || !b) return;
     const first = a.value;
     a.value = b.value;
@@ -617,10 +617,10 @@ function wireComparison() {
     void runComparison();
   });
 
-  el('copy-comparison')?.addEventListener('click', async () => {
+  getElementById('copy-comparison')?.addEventListener('click', async () => {
     if (!state.comparison) return;
     const ok = await copyText(buildComparisonText());
-    const status = el('compare-status');
+    const status = getElementById('compare-status');
     if (status) {
       status.textContent = ok
         ? 'Comparison copied to the clipboard.'
@@ -648,7 +648,7 @@ function fillSelect(select, options) {
 
 /** Fills the site switcher, defaulting to the requested or most recent host. */
 function renderSiteSwitcher() {
-  const select = el('site-select');
+  const select = getElementById('site-select');
   if (!select) return;
 
   if (!state.sites.length) {
@@ -667,7 +667,7 @@ function renderSiteSwitcher() {
 }
 
 function wireSiteSwitcher() {
-  el('site-select')?.addEventListener('change', (event) => {
+  getElementById('site-select')?.addEventListener('change', (event) => {
     const host = event.target.value;
     if (!host) return;
     // Update the address bar so the choice survives a reload or a shared link.
@@ -712,10 +712,10 @@ async function loadSites() {
   renderSiteSwitcher();
 
   const options = comparisonOptions();
-  fillSelect(el('side-a'), options);
-  fillSelect(el('side-b'), options);
+  fillSelect(getElementById('side-a'), options);
+  fillSelect(getElementById('side-b'), options);
   // Default the two sides to different services so Compare is immediately useful.
-  if (el('side-b') && options.length > 1) el('side-b').selectedIndex = 1;
+  if (getElementById('side-b') && options.length > 1) getElementById('side-b').selectedIndex = 1;
   return state.sites;
 }
 
@@ -749,8 +749,8 @@ async function init() {
   // A report page can deep-link straight into comparison mode.
   if (params.get('view') === 'compare') {
     const preselect = normalizeHost(params.get('a'));
-    const sideA = el('side-a');
-    const sideB = el('side-b');
+    const sideA = getElementById('side-a');
+    const sideB = getElementById('side-b');
     if (preselect && sites.some((site) => site.host === preselect)) {
       sideA.value = preselect;
       if (sideA.value === sideB.value && sites.length > 1) sideB.selectedIndex = 1;
