@@ -8,8 +8,8 @@
  * Some ground rules:
  *   - Page text is untrusted input. It gets size-capped and validated before
  *     anything else touches it.
- *   - Raw document text never hits disk (see PRIVACY.md). Only the analysis,
- *     a hash, and a URL are stored.
+ *   - Raw document text is never stored. Only the analysis, a hash, and a URL
+ *     are persisted.
  *   - This file does not call any network endpoint directly. That's what the
  *     providers are for.
  */

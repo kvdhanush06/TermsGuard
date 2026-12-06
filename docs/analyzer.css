@@ -1,2 +1,147 @@
-.app-header{display:flex;align-items:center;justify-content:space-between;max-width:1100px;margin:auto;padding:1rem 1.5rem;border-bottom:1px solid #e2e8f0}.app-header>a{font-weight:700;color:#0f172a;text-decoration:none;font-size:1.2rem}.app-header nav{display:flex;gap:1rem}.analyzer-shell{max-width:900px;margin:2rem auto;padding:0 1.5rem}.analyzer-shell section{margin:1.25rem 0;padding:1rem 1.25rem;border:1px solid #dbe2ea;border-radius:12px;background:#fff}.analyzer-shell label{display:block;font-weight:600;margin:.8rem 0 .3rem}.analyzer-shell input{width:100%;min-width:0;padding:.7rem;border:1px solid #64748b;border-radius:6px;font:inherit}.input-row{display:flex;gap:.5rem}.input-row button,.analyzer-shell button{padding:.65rem 1rem;border:0;border-radius:6px;background:#0b5cff;color:#fff;font:inherit;cursor:pointer}.analyzer-shell button:focus-visible,.analyzer-shell a:focus-visible,.analyzer-shell input:focus-visible{outline:3px solid #f59e0b;outline-offset:2px}.finding{border-left:4px solid #64748b;padding:.5rem .8rem;margin:.7rem 0;background:#f8fafc}.finding[data-severity="High"]{border-color:#b91c1c}.finding[data-severity="Medium"]{border-color:#b45309}.evidence{padding:.6rem;background:#f1f5f9;font-style:italic}.history-row{display:flex;justify-content:space-between;gap:1rem;align-items:center;margin:.5rem 0}.legal-note{padding:.8rem;background:#fffbeb;border-radius:6px}footer{max-width:900px;margin:2rem auto;padding:1rem 1.5rem}@media(max-width:600px){.app-header{align-items:flex-start;gap:.7rem;flex-direction:column}.app-header nav{flex-wrap:wrap}.input-row{flex-direction:column}.history-row{align-items:flex-start;flex-direction:column}}
-.save-choice{display:flex!important;align-items:flex-start;gap:.5rem;font-weight:400!important}.save-choice input{width:auto;margin-top:.35rem}
+.app-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	max-width: 1100px;
+	margin: auto;
+	padding: 1rem 1.5rem;
+	border-bottom: 1px solid #e2e8f0;
+}
+
+.app-header > a {
+	font-weight: 700;
+	color: #0f172a;
+	text-decoration: none;
+	font-size: 1.2rem;
+}
+
+.app-header nav {
+	display: flex;
+	gap: 1rem;
+}
+
+.analyzer-shell {
+	max-width: 900px;
+	margin: 2rem auto;
+	padding: 0 1.5rem;
+}
+
+.analyzer-shell section {
+	margin: 1.25rem 0;
+	padding: 1rem 1.25rem;
+	border: 1px solid #dbe2ea;
+	border-radius: 12px;
+	background: #fff;
+}
+
+.analyzer-shell label {
+	display: block;
+	font-weight: 600;
+	margin: .8rem 0 .3rem;
+}
+
+.analyzer-shell input {
+	width: 100%;
+	min-width: 0;
+	padding: .7rem;
+	border: 1px solid #64748b;
+	border-radius: 6px;
+	font: inherit;
+}
+
+.input-row {
+	display: flex;
+	gap: .5rem;
+}
+
+.input-row button,
+.analyzer-shell button {
+	padding: .65rem 1rem;
+	border: 0;
+	border-radius: 6px;
+	background: #0b5cff;
+	color: #fff;
+	font: inherit;
+	cursor: pointer;
+}
+
+.analyzer-shell button:focus-visible,
+.analyzer-shell a:focus-visible,
+.analyzer-shell input:focus-visible {
+	outline: 3px solid #f59e0b;
+	outline-offset: 2px;
+}
+
+.finding {
+	border-left: 4px solid #64748b;
+	padding: .5rem .8rem;
+	margin: .7rem 0;
+	background: #f8fafc;
+}
+
+.finding[data-severity="High"] {
+	border-color: #b91c1c;
+}
+
+.finding[data-severity="Medium"] {
+	border-color: #b45309;
+}
+
+.evidence {
+	padding: .6rem;
+	background: #f1f5f9;
+	font-style: italic;
+}
+
+.history-row {
+	display: flex;
+	justify-content: space-between;
+	gap: 1rem;
+	align-items: center;
+	margin: .5rem 0;
+}
+
+.legal-note {
+	padding: .8rem;
+	background: #fffbeb;
+	border-radius: 6px;
+}
+
+footer {
+	max-width: 900px;
+	margin: 2rem auto;
+	padding: 1rem 1.5rem;
+}
+
+@media (max-width: 600px) {
+	.app-header {
+		align-items: flex-start;
+		gap: .7rem;
+		flex-direction: column;
+	}
+
+	.app-header nav {
+		flex-wrap: wrap;
+	}
+
+	.input-row {
+		flex-direction: column;
+	}
+
+	.history-row {
+		align-items: flex-start;
+		flex-direction: column;
+	}
+}
+
+.save-choice {
+	display: flex !important;
+	align-items: flex-start;
+	gap: .5rem;
+	font-weight: 400 !important;
+}
+
+.save-choice input {
+	width: auto;
+	margin-top: .35rem;
+}

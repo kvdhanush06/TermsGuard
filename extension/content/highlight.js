@@ -161,11 +161,11 @@ function annotateRun(run, normalizedNeedle, severity) {
     combinedRaw += node.nodeValue;
   }
 
-  const index = normalizeForMatch(combinedRaw).indexOf(normalizedNeedle);
-  if (index === -1) return false;
+  const normalizedIndex = normalizeForMatch(combinedRaw).indexOf(normalizedNeedle);
+  if (normalizedIndex === -1) return false;
 
-  const rawStart = mapNormalizedToRaw(combinedRaw, index);
-  const rawEnd = mapNormalizedToRaw(combinedRaw, index + normalizedNeedle.length);
+  const rawStart = mapNormalizedToRaw(combinedRaw, normalizedIndex);
+  const rawEnd = mapNormalizedToRaw(combinedRaw, normalizedIndex + normalizedNeedle.length);
   if (rawEnd <= rawStart) return false;
 
   const parent = run[0].parentNode;
@@ -215,23 +215,23 @@ function annotateRun(run, normalizedNeedle, severity) {
 }
 
 /** Converts an index in the normalized string to an index in the raw string. */
-function mapNormalizedToRaw(raw, normalizedIndex) {
+function mapNormalizedToRaw(rawText, normalizedIndex) {
   let normalized = 0;
-  for (let i = 0; i < raw.length; i += 1) {
-    if (normalized >= normalizedIndex) return i;
-    const ch = raw[i];
-    if (/\s/.test(ch)) {
+  for (let rawIndex = 0; rawIndex < rawText.length; rawIndex += 1) {
+    if (normalized >= normalizedIndex) return rawIndex;
+    const character = rawText[rawIndex];
+    if (/\s/.test(character)) {
       // Collapse runs of whitespace into a single normalized space.
-      if (i > 0 && /\s/.test(raw[i - 1])) continue;
+      if (rawIndex > 0 && /\s/.test(rawText[rawIndex - 1])) continue;
       normalized += 1;
-    } else if (/[^A-Za-z0-9]/.test(ch)) {
+    } else if (/[^A-Za-z0-9]/.test(character)) {
       // Punctuation and symbols are dropped entirely.
       continue;
     } else {
       normalized += 1;
     }
   }
-  return raw.length;
+  return rawText.length;
 }
 
 /**

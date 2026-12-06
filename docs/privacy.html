@@ -1,1 +1,58 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TermsGuard privacy notice</title><meta name="description" content="What TermsGuard processes, where extension analysis stays, how optional AI providers work, and how local history is deleted."><link rel="canonical" href="https://termsguard.allkvd.dev/privacy.html"><meta property="og:title" content="TermsGuard privacy notice"><meta property="og:description" content="On-demand page reading, provider consent, local storage, and controls explained."><meta property="og:type" content="article"><link rel="stylesheet" href="style.css"></head><body><header><h1>TermsGuard privacy notice</h1><p>Authored by the TermsGuard maintainer · Updated 5 December 2026</p><nav><a href="index.html">Home</a> · <a href="how-it-works.html">How analysis works</a> · <a href="analyzer.html">Private URL analyzer</a></nav></header><main><section><h2>Extension processing</h2><p>TermsGuard reads a browser tab only after you select Analyze. The built-in analyzer runs locally. Optional hosted AI providers receive extracted policy text, page title, and URL context only after you configure a provider, grant its separate consent, and start analysis. Provider API keys are stored in browser extension storage and are not encrypted by TermsGuard. Review the provider's own retention and training settings.</p><p>The extension stores settings, analysis results, evidence excerpts, and policy history in local browser extension storage. It does not have a TermsGuard account or server-side report database. Full extracted page text is not retained in history. Query strings and fragments are removed from stored policy URLs. You can revoke provider consent, delete a site's history, export local data without API keys, or delete all TermsGuard data from Settings.</p><p>Tracker observations are a temporary snapshot of browser-visible resource timing entries. They may omit activity and are not a complete tracker inventory.</p></section><section><h2>Web analyzer processing</h2><p>The URL analyzer at <a href="analyzer.html">analyzer.html</a> is a separate, private route and does not submit a URL until you click Analyze. It sends the URL to the scan service configured in the form; the default is a local scanner at 127.0.0.1. The scanner fetches a publicly reachable page, extracts bounded text in memory, and returns a local heuristic analysis plus evidence quotes. It does not use an AI provider and does not retain the fetched page or report on its server. The service operator and any network infrastructure may observe the requested URL and connection metadata. Use only a scan service you trust; use HTTPS for remote services.</p><p>Reports are kept in browser local storage only if you select the save checkbox. Saved entries are capped at 50 and expire after 90 days. Clearing history removes those entries from this browser. Quotes in a saved report are excerpts from a public policy page.</p></section><section><h2>Data purposes and recipients</h2><ul><li>Policy text: analyzed locally, or sent to the hosted provider you enabled for the requested analysis.</li><li>URL and page title: used as analysis context; with the web analyzer, the URL is sent to the configured scanner.</li><li>API keys and preferences: stored in the browser profile and used to configure provider requests.</li><li>Diagnostics: TermsGuard does not intentionally send policy text, keys, or full query-bearing URLs to its own analytics service; no first-party analytics service is configured.</li></ul></section><section><h2>Retention, deletion, and requests</h2><p>Extension history is bounded and pruned according to your selected retention period (default 90 days), with per-site and delete-all controls. Saved web reports expire after 90 days or can be cleared immediately. Deletion from TermsGuard does not delete information already received by an AI provider or external hosting/network operators; use their controls for that data. There are no TermsGuard accounts or server-side user reports in this repository.</p><p>For access, correction, deletion, grievance, or privacy questions, contact the maintainer through <a href="https://allkvd.dev/">allkvd.dev</a>. This notice describes the current implementation and is not a claim of legal compliance. Applicable obligations depend on deployment, users, and processing; qualified review is needed before a public hosted service or store submission.</p></section><section><h2>Changes and browser-store disclosures</h2><p>Material changes to collection or sharing should be disclosed before the changed behavior is used and provider consent must be renewed where required. Store declarations and listings must match actual releases. The extension's permitted purpose is on-demand inspection of terms, privacy notices, cookies, and website privacy signals.</p><p>Last implementation review: 5 December 2026. Sources: <a href="https://developer.chrome.com/blog/cws-policy-updates-2026">Chrome Web Store policy update, 1 July 2026</a> and <a href="https://developer.chrome.com/docs/webstore/program-policies/limited-use">Chrome Web Store Limited Use policy</a>.</p></section></main><footer><a href="terms.html">Terms of use</a> · <a href="index.html">Home</a></footer></body></html>
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>TermsGuard privacy notice</title>
+    <meta name="description" content="What TermsGuard processes, where extension analysis stays, how optional AI providers work, and how local history is deleted.">
+    <link rel="canonical" href="https://termsguard.allkvd.dev/privacy.html">
+    <meta property="og:title" content="TermsGuard privacy notice">
+    <meta property="og:description" content="On-demand page reading, provider consent, local storage, and controls explained.">
+    <meta property="og:type" content="article">
+    <link rel="stylesheet" href="style.css">
+  </head>
+  <body>
+    <header>
+      <h1>TermsGuard privacy notice</h1>
+      <p>Authored by the TermsGuard maintainer · Updated 5 December 2026</p>
+      <nav>
+        <a href="index.html">Home</a> · <a href="how-it-works.html">How analysis works</a> · <a href="analyzer.html">Private URL analyzer</a>
+      </nav>
+    </header>
+    <main>
+      <section>
+        <h2>Extension processing</h2>
+        <p>TermsGuard reads a browser tab only after you select Analyze. The built-in analyzer runs locally. Optional hosted AI providers receive extracted policy text, page title, and URL context only after you configure a provider, grant its separate consent, and start analysis. Provider API keys are stored in browser extension storage and are not encrypted by TermsGuard. Review the provider's own retention and training settings.</p>
+        <p>The extension stores settings, analysis results, evidence excerpts, and policy history in local browser extension storage. It does not have a TermsGuard account or server-side report database. Full extracted page text is not retained in history. Query strings and fragments are removed from stored policy URLs. You can revoke provider consent, delete a site's history, export local data without API keys, or delete all TermsGuard data from Settings.</p>
+        <p>Tracker observations are a temporary snapshot of browser-visible resource timing entries. They may omit activity and are not a complete tracker inventory.</p>
+      </section>
+      <section>
+        <h2>Web analyzer processing</h2>
+        <p>The URL analyzer at <a href="analyzer.html">analyzer.html</a> is a separate, private route and does not submit a URL until you click Analyze. It sends the URL to the scan service configured in the form; the default is a local scanner at 127.0.0.1. The scanner fetches a publicly reachable page, extracts bounded text in memory, and returns a local heuristic analysis plus evidence quotes. It does not use an AI provider and does not retain the fetched page or report on its server. The service operator and any network infrastructure may observe the requested URL and connection metadata. Use only a scan service you trust; use HTTPS for remote services.</p>
+        <p>Reports are kept in browser local storage only if you select the save checkbox. Saved entries are capped at 50 and expire after 90 days. Clearing history removes those entries from this browser. Quotes in a saved report are excerpts from a public policy page.</p>
+      </section>
+      <section>
+        <h2>Data purposes and recipients</h2>
+        <ul>
+          <li>Policy text: analyzed locally, or sent to the hosted provider you enabled for the requested analysis.</li>
+          <li>URL and page title: used as analysis context; with the web analyzer, the URL is sent to the configured scanner.</li>
+          <li>API keys and preferences: stored in the browser profile and used to configure provider requests.</li>
+          <li>Diagnostics: TermsGuard does not intentionally send policy text, keys, or full query-bearing URLs to its own analytics service; no first-party analytics service is configured.</li>
+        </ul>
+      </section>
+      <section>
+        <h2>Retention, deletion, and requests</h2>
+        <p>Extension history is bounded and pruned according to your selected retention period (default 90 days), with per-site and delete-all controls. Saved web reports expire after 90 days or can be cleared immediately. Deletion from TermsGuard does not delete information already received by an AI provider or external hosting/network operators; use their controls for that data. There are no TermsGuard accounts or server-side user reports in this repository.</p>
+        <p>For access, correction, deletion, grievance, or privacy questions, contact the maintainer through <a href="https://allkvd.dev/">allkvd.dev</a>. This notice describes the current implementation and is not a claim of legal compliance. Applicable obligations depend on deployment, users, and processing; qualified review is needed before a public hosted service or store submission.</p>
+      </section>
+      <section>
+        <h2>Changes and browser-store disclosures</h2>
+        <p>Material changes to collection or sharing should be disclosed before the changed behavior is used and provider consent must be renewed where required. Store declarations and listings must match actual releases. The extension's permitted purpose is on-demand inspection of terms, privacy notices, cookies, and website privacy signals.</p>
+        <p>Last implementation review: 5 December 2026. Sources: <a href="https://developer.chrome.com/blog/cws-policy-updates-2026">Chrome Web Store policy update, 1 July 2026</a> and <a href="https://developer.chrome.com/docs/webstore/program-policies/limited-use">Chrome Web Store Limited Use policy</a>.</p>
+      </section>
+    </main>
+    <footer>
+      <a href="terms.html">Terms of use</a> · <a href="index.html">Home</a>
+    </footer>
+  </body>
+</html>
