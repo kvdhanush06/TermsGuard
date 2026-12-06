@@ -337,7 +337,8 @@ function renderSummary(analysis) {
   const summary = clampText(analysis?.summary ?? '', 1200);
   const extraction = analysis?.extraction;
   const coverage = extraction?.complete === false
-    ? `<p class="summary-text" role="status"><strong>Partial analysis.</strong> Analyzed ${Number(extraction.analyzedChars) || 0} of ${Number(extraction.sourceChars) || 0} extracted characters; ${Number(extraction.omittedChars) || 0} were omitted (${escapeHtml(extraction.reason || 'limit reached')}).</p>`
+    ? `<p class="summary-text" role="status"><strong>Partial analysis.</strong> Analyzed ${Number(extraction.analyzedChars) || 0} of ${Number(extraction.sourceChars) || 0} extracted characters; `
+      + `${Number(extraction.omittedChars) || 0} were omitted (${escapeHtml(extraction.reason || 'limit reached')}).</p>`
     : '';
   return section('Summary', { id: 'h-summary' },
     `${coverage}${summary
@@ -651,7 +652,6 @@ function applyFilter() {
 /* Copy to clipboard                                                           */
 /* -------------------------------------------------------------------------- */
 
-/** Renders one clause block for the plain-text export. */
 function clauseTextBlock(clause) {
   const lines = [`* [${clause.severity ?? 'Low'}] ${clampText(clause.clauseText || clause.plainEnglish || '', 200)}`];
   if (clause.plainEnglish) lines.push(`    Plain English: ${clampText(clause.plainEnglish, 300)}`);
@@ -828,7 +828,10 @@ async function observePageResources() {
       output.textContent = 'Resource observation is unavailable for this page.';
       return;
     }
-    const lines = summary.domains.map((domain) => `${domain.host} — ${domain.requests} ${domain.requests === 1 ? 'request' : 'requests'}${domain.initiatorTypes.length ? ` (${domain.initiatorTypes.join(', ')})` : ''}`);
+    const lines = summary.domains.map((domain) => (
+      `${domain.host} — ${domain.requests} ${domain.requests === 1 ? 'request' : 'requests'}`
+      + `${domain.initiatorTypes.length ? ` (${domain.initiatorTypes.join(', ')})` : ''}`
+    ));
     output.textContent = [
       `Partial observation: ${summary.domains.length} cross-origin ${summary.domains.length === 1 ? 'domain' : 'domains'} visible in browser resource timing.`,
       ...(lines.length ? lines : ['No cross-origin entries were visible in this snapshot.']),

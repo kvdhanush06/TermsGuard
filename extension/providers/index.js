@@ -25,12 +25,39 @@ export const PROVIDER_CLASSES = Object.freeze({
   ollama: OllamaProvider,
 });
 
-/** Human-readable provider metadata used by the options page. */
 export const PROVIDER_CATALOG = Object.freeze([
-  { id: 'groq', label: 'Groq', requiresKey: true, hosted: true, keyHint: 'Starts with gsk_', help: 'The extracted policy text and document context are sent to Groq when you analyze with this provider.' },
-  { id: 'openai', label: 'OpenAI', requiresKey: true, hosted: true, keyHint: 'Starts with sk-', help: 'The extracted policy text and document context are sent to OpenAI when you analyze with this provider.' },
-  { id: 'gemini', label: 'Google Gemini', requiresKey: true, hosted: true, keyHint: 'Google AI Studio key', help: 'The extracted policy text and document context are sent to Google when you analyze with this provider.' },
-  { id: 'ollama', label: 'Ollama (local)', requiresKey: false, hosted: false, keyHint: '', help: 'Runs a model on this computer. No data leaves your device.' },
+  {
+    id: 'groq',
+    label: 'Groq',
+    requiresKey: true,
+    hosted: true,
+    keyHint: 'Starts with gsk_',
+    help: 'The extracted policy text and document context are sent to Groq when you analyze with this provider.',
+  },
+  {
+    id: 'openai',
+    label: 'OpenAI',
+    requiresKey: true,
+    hosted: true,
+    keyHint: 'Starts with sk-',
+    help: 'The extracted policy text and document context are sent to OpenAI when you analyze with this provider.',
+  },
+  {
+    id: 'gemini',
+    label: 'Google Gemini',
+    requiresKey: true,
+    hosted: true,
+    keyHint: 'Google AI Studio key',
+    help: 'The extracted policy text and document context are sent to Google when you analyze with this provider.',
+  },
+  {
+    id: 'ollama',
+    label: 'Ollama (local)',
+    requiresKey: false,
+    hosted: false,
+    keyHint: '',
+    help: 'Runs a model on this computer. No data leaves your device.',
+  },
 ]);
 
 export function isKnownProvider(id) {

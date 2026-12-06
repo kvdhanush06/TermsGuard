@@ -1,5 +1,3 @@
-/** Pure helpers for checking model or local evidence against source text. */
-
 import { sha256Hex } from './hash.js';
 
 /**

@@ -1,6 +1,5 @@
 const MAX_RESOURCE_ENTRIES = 1000;
 
-/** Summarize browser-visible resource timing data without making tracker claims. */
 export function summarizeResourceObservations(entries, pageUrl, options = {}) {
   let pageAddress;
   try {

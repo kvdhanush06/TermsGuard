@@ -17,7 +17,13 @@ import { verifyEvidenceSpan } from './evidence.js';
 
 /** Per-category trigger phrases plus the risk weight of a match. */
 const CATEGORY_DETECTORS = {
-  personal_data: { weight: 3, phrases: ['name', 'email address', 'phone number', 'date of birth', 'social security number', 'personal information', 'personal data', 'identity'] },
+  personal_data: {
+    weight: 3,
+    phrases: [
+      'name', 'email address', 'phone number', 'date of birth', 'social security number',
+      'personal information', 'personal data', 'identity',
+    ],
+  },
   device_data: { weight: 2, phrases: ['device identifier', 'device id', 'ip address', 'browser', 'operating system', 'hardware', 'mac address', 'screen resolution'] },
   location: { weight: 4, phrases: ['precise location', 'geolocation', 'gps', 'latitude', 'longitude', 'location data', 'your location'] },
   contacts: { weight: 4, phrases: ['address book', 'contacts', 'contact list', 'your contacts'] },
@@ -26,8 +32,20 @@ const CATEGORY_DETECTORS = {
   advertising: { weight: 3, phrases: ['advertising', 'ad partners', 'third-party advertising', 'targeted ads', 'ad network', 'marketing purposes'] },
   personalization: { weight: 2, phrases: ['personalize', 'personalized content', 'recommendations', 'customize your experience', 'tailor content'] },
   analytics: { weight: 2, phrases: ['analytics', 'usage statistics', 'measure the performance', 'site analytics', 'telemetry', 'crash reports'] },
-  ai_training: { weight: 5, phrases: ['train our', 'machine learning', 'artificial intelligence', 'model training', 'training data', 'improve our models', 'large language model', 'automated decision-making'] },
-  profiling: { weight: 4, phrases: ['profile', 'profiling', 'create a profile', 'infer', 'user segment', 'behavioural profile', 'behavioral profile', 'characteristics about you'] },
+  ai_training: {
+    weight: 5,
+    phrases: [
+      'train our', 'machine learning', 'artificial intelligence', 'model training',
+      'training data', 'improve our models', 'large language model', 'automated decision-making',
+    ],
+  },
+  profiling: {
+    weight: 4,
+    phrases: [
+      'profile', 'profiling', 'create a profile', 'infer', 'user segment',
+      'behavioural profile', 'behavioral profile', 'characteristics about you',
+    ],
+  },
   service_improvement: { weight: 2, phrases: ['improve our services', 'improve the service', 'service improvement', 'improve and develop our services'] },
   vendors: { weight: 2, phrases: ['service providers', 'third-party service providers', 'vendors', 'subprocessors', 'sub-processors', 'suppliers'] },
   advertisers: { weight: 3, phrases: ['advertisers', 'advertising partners', 'adtech', 'data broker', 'data brokers'] },
@@ -44,13 +62,31 @@ const CATEGORY_DETECTORS = {
   opt_out: { weight: 1, phrases: ['opt out', 'opt-out', 'optout', 'unsubscribe', 'do not sell my personal information', 'limit the use of my sensitive'] },
   consent_withdrawal: { weight: 1, phrases: ['withdraw your consent', 'withdraw consent at any time', 'withdraw consent'] },
   account_termination: { weight: 3, phrases: ['suspend your account', 'terminate your account', 'close your account', 'terminate access', 'suspend access'] },
-  liability: { weight: 4, phrases: ['limitation of liability', 'limit our liability', 'limited liability', 'liability is limited', 'not be liable', 'exclude liability', 'disclaim warranties'] },
+  liability: {
+    weight: 4,
+    phrases: [
+      'limitation of liability', 'limit our liability', 'limited liability', 'liability is limited',
+      'not be liable', 'exclude liability', 'disclaim warranties',
+    ],
+  },
   arbitration: { weight: 4, phrases: ['binding arbitration', 'arbitration agreement', 'resolve disputes through arbitration', 'class action waiver'] },
   dispute_resolution: { weight: 3, phrases: ['dispute resolution', 'resolve disputes', 'disputes are subject', 'governing law', 'venue for disputes', 'class action waiver'] },
   intellectual_property: { weight: 3, phrases: ['intellectual property rights', 'own all rights', 'ownership of the service', 'our intellectual property'] },
-  content_rights: { weight: 3, phrases: ['license to use your content', 'license to host', 'grant us a license', 'rights to your content', 'content you upload', 'user content'] },
+  content_rights: {
+    weight: 3,
+    phrases: [
+      'license to use your content', 'license to host', 'grant us a license',
+      'rights to your content', 'content you upload', 'user content',
+    ],
+  },
   automatic_renewal: { weight: 4, phrases: ['automatically renew', 'automatic renewal', 'renews automatically', 'recurring subscription', 'renewal date'] },
-  unilateral_changes: { weight: 3, phrases: ['change these terms at any time', 'modify these terms at any time', 'change the terms without notice', 'modify the agreement without notice'] },
+  unilateral_changes: {
+    weight: 3,
+    phrases: [
+      'change these terms at any time', 'modify these terms at any time',
+      'change the terms without notice', 'modify the agreement without notice',
+    ],
+  },
 };
 
 const NEGATING_PREFIX = /\b(not|no|never|will not|do not|does not|without)\b[^.]{0,40}$/;
@@ -262,17 +298,19 @@ function scoreRisk(categories) {
 }
 
 function buildSummary(categories, risk, docType) {
-  const present = Object.keys(categories);
-  if (present.length === 0) {
+  const detectedCategories = Object.keys(categories);
+  if (detectedCategories.length === 0) {
     return `This ${docType.replace(/_/g, ' ')} was scanned locally. No common data-collection, sharing or user-rights language was detected.`;
   }
-  const groups = CATEGORY_GROUPS
+  const summaryGroups = CATEGORY_GROUPS
     .map((group) => {
       const hits = group.items.filter((item) => categories[item.id]?.present).map((item) => item.label);
       return hits.length ? `${group.label}: ${hits.join(', ')}` : null;
     })
     .filter(Boolean);
-  return `Local analysis of this ${docType.replace(/_/g, ' ')} detected ${present.length} data practice${present.length === 1 ? '' : 's'}. ${groups.join('. ')}. Overall risk is ${risk.level}.`;
+  const practiceLabel = detectedCategories.length === 1 ? 'practice' : 'practices';
+  return `Local analysis of this ${docType.replace(/_/g, ' ')} detected ${detectedCategories.length} data ${practiceLabel}. `
+    + `${summaryGroups.join('. ')}. Overall risk is ${risk.level}.`;
 }
 
 function buildCareAbout(categories) {

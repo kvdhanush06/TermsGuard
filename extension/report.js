@@ -169,7 +169,8 @@ function renderIntro(analysis) {
 
   const coverage = analysis?.extraction;
   const coverageNotice = coverage?.complete === false
-    ? `Partial extraction: analyzed ${Number(coverage.analyzedChars) || 0} of ${Number(coverage.sourceChars) || 0} characters; ${Number(coverage.omittedChars) || 0} omitted (${coverage.reason || 'limit reached'}). Findings may miss content beyond the analyzed section.`
+    ? `Partial extraction: analyzed ${Number(coverage.analyzedChars) || 0} of ${Number(coverage.sourceChars) || 0} characters; `
+      + `${Number(coverage.omittedChars) || 0} omitted (${coverage.reason || 'limit reached'}). Findings may miss content beyond the analyzed section.`
     : '';
 
   const engine = String(meta.engine ?? 'unknown');
@@ -247,7 +248,6 @@ const CHANGE_BANDS = [
   { id: 'minor', label: 'Minor', hint: 'Cosmetic, reworded or severity-only movement.' },
 ];
 
-/** Renders one change row with its direction tag and detail. */
 function renderChange(change) {
   const direction = String(change?.direction ?? 'modified');
   return `
@@ -322,13 +322,18 @@ function renderEvidence(evidence) {
     <div class="evidence">
       <h5>Evidence from the document</h5>
       <ul class="evidence-list">
-        ${quotes.map((item) => { const quote = typeof item === 'string' ? item : item.quote; const source = typeof item === 'object' && Number.isInteger(item.start) ? `Analyzed-text span ${item.start}-${item.end} (${item.quality}); verify against the original page.` : 'Source span unverified'; return `<li><blockquote>${escapeHtml(clampText(quote, 300))}</blockquote><small>${escapeHtml(source)}</small></li>`; }).join('')}
+        ${quotes.map((item) => {
+          const quote = typeof item === 'string' ? item : item.quote;
+          const source = typeof item === 'object' && Number.isInteger(item.start)
+            ? `Analyzed-text span ${item.start}-${item.end} (${item.quality}); verify against the original page.`
+            : 'Source span unverified';
+          return `<li><blockquote>${escapeHtml(clampText(quote, 300))}</blockquote><small>${escapeHtml(source)}</small></li>`;
+        }).join('')}
       </ul>
     </div>
   `;
 }
 
-/** Renders one leaf category: detailed when present, marked when absent. */
 function renderCategoryItem(group, item, bucket) {
   const isPresent = bucket?.present === true;
   const bodyId = `cat-body-${group.id}-${item.id}`;
@@ -358,7 +363,6 @@ function renderCategoryItem(group, item, bucket) {
   `;
 }
 
-/** Renders one taxonomy group with a disclosure covering all of its leaves. */
 function renderCategoryGroup(group, categories, expanded) {
   const bodyId = `group-body-${group.id}`;
   const buttonId = `group-btn-${group.id}`;
@@ -423,7 +427,6 @@ function renderRetention(analysis) {
 /* 6. Clauses                                                                  */
 /* -------------------------------------------------------------------------- */
 
-/** Renders one clause as a disclosure carrying all five schema fields. */
 function renderClause(clause, index) {
   const bodyId = `clause-body-${index}`;
   const buttonId = `clause-btn-${index}`;
@@ -517,7 +520,6 @@ function wireDisclosures(rootId) {
   });
 }
 
-/** Expands or collapses every disclosure inside a section. */
 function setAllDisclosures(rootId, expanded) {
   const root = getElementById(rootId);
   if (!root) return;
@@ -543,7 +545,6 @@ function wireExpandControls() {
 /* 8. Copy and print actions                                                   */
 /* -------------------------------------------------------------------------- */
 
-/** Appends a labelled field to the export buffer. */
 function exportField(lines, label, value) {
   lines.push(`${label.padEnd(12)} ${textOr(value, 'not stated')}`);
 }
@@ -561,7 +562,6 @@ function exportList(lines, title, items) {
   for (const item of list) lines.push(`- ${item}`);
 }
 
-/** Appends the change report to the export buffer. */
 function appendChangeExport(lines) {
   const diff = state.diff;
   if (!diff) return;

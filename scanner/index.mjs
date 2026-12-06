@@ -115,7 +115,11 @@ export function validateTargetUrl(input) {
     if (!isPublicAddress(hostname)) throw fail('BLOCKED_ADDRESS');
   } else {
     // Numeric legacy IPv4 and local names can bypass address policy when URL parsers normalize them.
-    if (!hostname.includes('.') || hostname === 'localhost' || hostname.endsWith('.localhost') || hostname.endsWith('.local') || /^[\d.]+$/.test(hostname)) throw fail('BLOCKED_ADDRESS');
+    const isLocalName = hostname === 'localhost'
+      || hostname.endsWith('.localhost')
+      || hostname.endsWith('.local');
+    const isNumericHostname = /^[\d.]+$/.test(hostname);
+    if (!hostname.includes('.') || isLocalName || isNumericHostname) throw fail('BLOCKED_ADDRESS');
   }
   return url;
 }
@@ -402,26 +406,41 @@ export function inspectPageSurface(html, pageUrl) {
     coverage: 'static-html-only',
     thirdPartyScripts: scripts,
     embeds,
-    forms: { count: forms.length, sampled: Math.min(forms.length, 20), externalActions: externalActionHosts.size, externalActionHosts: [...externalActionHosts].slice(0, 20), fieldKinds: [...fieldKinds].sort() },
+    forms: {
+      count: forms.length,
+      sampled: Math.min(forms.length, 20),
+      externalActions: externalActionHosts.size,
+      externalActionHosts: [...externalActionHosts].slice(0, 20),
+      fieldKinds: [...fieldKinds].sort(),
+    },
     policyLinks,
     limitations: ['Does not execute scripts or submit forms.', 'Cannot observe cookies, browser storage, or runtime network requests.'],
   };
 }
 
 export async function scanUrl(input, { fetchPage = createSafeFetcher(), now = () => new Date(), maxChars = 60_000 } = {}) {
-  const requested = validateTargetUrl(String(input)); const page = await fetchPage(requested.href);
+  const requested = validateTargetUrl(String(input));
+  const page = await fetchPage(requested.href);
   const extracted = extractDocument(page.body, page.contentType, maxChars);
   const finalUrl = safeUrl(new URL(page.finalUrl || requested.href));
   if (!evaluateDocument(extracted.text, finalUrl, extracted.title).ok) throw fail('NOT_POLICY');
-  const analysis = analyzeLocally(extracted.text, { url: finalUrl, title: extracted.title, extraction: extracted.extraction });
+  const analysis = analyzeLocally(extracted.text, {
+    url: finalUrl,
+    title: extracted.title,
+    extraction: extracted.extraction,
+  });
   // Evidence remains auditable by exact offsets and source hash while quotes and
   // duplicated prose are omitted from the stateless network response.
   for (const value of Object.values(analysis.categories || {})) {
     value.detail = '';
-    value.evidence = (value.evidence || []).map(({ quote, start, end, sourceHash, quality }) => ({ quote, start, end, sourceHash, quality }));
+    value.evidence = (value.evidence || []).map(({
+      quote, start, end, sourceHash, quality,
+    }) => ({ quote, start, end, sourceHash, quality }));
   }
   for (const clause of analysis.clauses || []) {
-    clause.evidence = (clause.evidence || []).map(({ quote, start, end, sourceHash, quality }) => ({ quote, start, end, sourceHash, quality }));
+    clause.evidence = (clause.evidence || []).map(({
+      quote, start, end, sourceHash, quality,
+    }) => ({ quote, start, end, sourceHash, quality }));
   }
   analysis.summary = 'Local heuristic analysis of the fetched document.';
   analysis.careAbout = [];
@@ -429,56 +448,182 @@ export async function scanUrl(input, { fetchPage = createSafeFetcher(), now = ()
   analysis.redFlags = [];
   analysis.retention = { duration: null, deletionConditions: null };
   return {
-    requestedUrl: safeUrl(requested), finalUrl, redirects: page.redirects || [], fetchedAt: now().toISOString(),
-    contentType: page.contentType, title: extracted.title, extraction: extracted.extraction,
-    network: { redirectCount: (page.redirects || []).length, responseBytes: page.responseBytes ?? (Buffer.isBuffer(page.body) ? page.body.length : Buffer.byteLength(String(page.body ?? ''))) },
-    analysis, observations: { browserSignals: 'unavailable-server-side', trackerInventoryComplete: false, staticPage: inspectPageSurface(page.body, finalUrl), unknown: ['Browser request and cookie signals are not observable by this server'] },
+    requestedUrl: safeUrl(requested),
+    finalUrl,
+    redirects: page.redirects || [],
+    fetchedAt: now().toISOString(),
+    contentType: page.contentType,
+    title: extracted.title,
+    extraction: extracted.extraction,
+    network: {
+      redirectCount: (page.redirects || []).length,
+      responseBytes: page.responseBytes ?? (Buffer.isBuffer(page.body)
+        ? page.body.length
+        : Buffer.byteLength(String(page.body ?? ''))),
+    },
+    analysis,
+    observations: {
+      browserSignals: 'unavailable-server-side',
+      trackerInventoryComplete: false,
+      staticPage: inspectPageSurface(page.body, finalUrl),
+      unknown: ['Browser request and cookie signals are not observable by this server'],
+    },
   };
 }
 
-export function createScannerServer({ allowedOrigins = [], maxBodyBytes = 16_384, maxConcurrent = 4, maxPerHost = 2, rateLimit = 20, windowMs = 60_000, scan = url => scanUrl(url) } = {}) {
-  const allowed = new Set(allowedOrigins); let active = 0; const activeHosts = new Map(); const requests = new Map();
+export function createScannerServer({
+  allowedOrigins = [],
+  maxBodyBytes = 16_384,
+  maxConcurrent = 4,
+  maxPerHost = 2,
+  rateLimit = 20,
+  windowMs = 60_000,
+  scan = (url) => scanUrl(url),
+} = {}) {
+  const allowed = new Set(allowedOrigins);
+  let active = 0;
+  const activeHosts = new Map();
+  const requests = new Map();
   const server = http.createServer(async (req, res) => {
     const origin = req.headers.origin;
-    if (origin && !allowed.has(origin)) { res.writeHead(403, { 'content-type':'application/json; charset=utf-8', vary:'Origin' }).end(JSON.stringify({ok:false,error:{code:'ORIGIN_DENIED',message:'Origin is not allowed'}})); return; }
-    if (origin) { res.setHeader('access-control-allow-origin', origin); res.setHeader('vary','Origin'); res.setHeader('access-control-allow-methods','POST, OPTIONS'); res.setHeader('access-control-allow-headers','content-type'); }
-    if (req.method === 'OPTIONS') { res.writeHead(204).end(); return; }
-    if (req.method !== 'POST' || req.url !== '/api/scan') { res.writeHead(404, { 'content-type':'application/json; charset=utf-8' }).end(JSON.stringify({ok:false,error:{code:'NOT_FOUND',message:'Not found'}})); return; }
-    const ip = req.socket.remoteAddress || 'unknown'; const now = Date.now(); const entries = (requests.get(ip) || []).filter(t => now - t < windowMs);
+    if (origin && !allowed.has(origin)) {
+      res.writeHead(403, {
+        'content-type': 'application/json; charset=utf-8',
+        vary: 'Origin',
+      }).end(JSON.stringify({
+        ok: false,
+        error: { code: 'ORIGIN_DENIED', message: 'Origin is not allowed' },
+      }));
+      return;
+    }
+    if (origin) {
+      res.setHeader('access-control-allow-origin', origin);
+      res.setHeader('vary', 'Origin');
+      res.setHeader('access-control-allow-methods', 'POST, OPTIONS');
+      res.setHeader('access-control-allow-headers', 'content-type');
+    }
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204).end();
+      return;
+    }
+    if (req.method !== 'POST' || req.url !== '/api/scan') {
+      res.writeHead(404, { 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify({
+        ok: false,
+        error: { code: 'NOT_FOUND', message: 'Not found' },
+      }));
+      return;
+    }
+    const ip = req.socket.remoteAddress || 'unknown';
+    const now = Date.now();
+    const entries = (requests.get(ip) || []).filter((timestamp) => now - timestamp < windowMs);
     if (!requests.has(ip) && requests.size >= 1024) {
-      for (const [key, timestamps] of requests) { if (!timestamps.some(t => now - t < windowMs)) requests.delete(key); }
+      for (const [key, timestamps] of requests) {
+        if (!timestamps.some((timestamp) => now - timestamp < windowMs)) requests.delete(key);
+      }
       if (requests.size >= 1024) requests.delete(requests.keys().next().value);
     }
-    if (entries.length >= rateLimit) { res.writeHead(429, { 'content-type':'application/json; charset=utf-8' }).end(JSON.stringify({ok:false,error:{code:'RATE_LIMITED',message:'Too many scans'}})); return; }
-    entries.push(now); requests.set(ip, entries);
-    if (active >= maxConcurrent) { res.writeHead(503, { 'content-type':'application/json; charset=utf-8', 'retry-after':'2' }).end(JSON.stringify({ok:false,error:{code:'BUSY',message:'Scanner is busy'}})); return; }
-    let bytes = 0; const chunks = [];
+    if (entries.length >= rateLimit) {
+      res.writeHead(429, { 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify({
+        ok: false,
+        error: { code: 'RATE_LIMITED', message: 'Too many scans' },
+      }));
+      return;
+    }
+    entries.push(now);
+    requests.set(ip, entries);
+    if (active >= maxConcurrent) {
+      res.writeHead(503, {
+        'content-type': 'application/json; charset=utf-8',
+        'retry-after': '2',
+      }).end(JSON.stringify({
+        ok: false,
+        error: { code: 'BUSY', message: 'Scanner is busy' },
+      }));
+      return;
+    }
+    let bytes = 0;
+    const chunks = [];
     try {
-      for await (const chunk of req) { bytes += chunk.length; if (bytes > maxBodyBytes) { res.writeHead(413, {'content-type':'application/json; charset=utf-8'}).end(JSON.stringify({ok:false,error:{code:'BODY_TOO_LARGE',message:'Request is too large'}})); return; } chunks.push(chunk); }
+      for await (const chunk of req) {
+        bytes += chunk.length;
+        if (bytes > maxBodyBytes) {
+          res.writeHead(413, { 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify({
+            ok: false,
+            error: { code: 'BODY_TOO_LARGE', message: 'Request is too large' },
+          }));
+          return;
+        }
+        chunks.push(chunk);
+      }
       if (!String(req.headers['content-type'] || '').toLowerCase().startsWith('application/json')) throw fail('INVALID_URL');
-      let body; try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw fail('INVALID_URL'); }
-      const url = validateTargetUrl(body?.url); const host = url.hostname.toLowerCase();
-      if (activeHosts.get(host) >= maxPerHost) { res.writeHead(503, {'content-type':'application/json; charset=utf-8','retry-after':'2'}).end(JSON.stringify({ok:false,error:{code:'HOST_BUSY',message:'Target host is being scanned'}})); return; }
-      active += 1; activeHosts.set(host, (activeHosts.get(host) || 0) + 1);
-      let result; try { result = await scan(url.href); } finally { active -= 1; const count = activeHosts.get(host) - 1; if (count) activeHosts.set(host,count); else activeHosts.delete(host); }
-      res.writeHead(200, {'content-type':'application/json; charset=utf-8','cache-control':'no-store'}).end(JSON.stringify({ok:true,scan:result}));
+      let body;
+      try {
+        body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      } catch {
+        throw fail('INVALID_URL');
+      }
+      const url = validateTargetUrl(body?.url);
+      const host = url.hostname.toLowerCase();
+      if (activeHosts.get(host) >= maxPerHost) {
+        res.writeHead(503, {
+          'content-type': 'application/json; charset=utf-8',
+          'retry-after': '2',
+        }).end(JSON.stringify({
+          ok: false,
+          error: { code: 'HOST_BUSY', message: 'Target host is being scanned' },
+        }));
+        return;
+      }
+      active += 1;
+      activeHosts.set(host, (activeHosts.get(host) || 0) + 1);
+      let result;
+      try {
+        result = await scan(url.href);
+      } finally {
+        active -= 1;
+        const count = activeHosts.get(host) - 1;
+        if (count) activeHosts.set(host, count);
+        else activeHosts.delete(host);
+      }
+      res.writeHead(200, {
+        'content-type': 'application/json; charset=utf-8',
+        'cache-control': 'no-store',
+      }).end(JSON.stringify({ ok: true, scan: result }));
     } catch (error) {
       if (res.headersSent) return;
       const code = SAFE_ERRORS[error?.code] ? error.code : 'FETCH_FAILED';
-      const [message,defaultStatus] = SAFE_ERRORS[code];
+      const [message, defaultStatus] = SAFE_ERRORS[code];
       const status = code === 'BLOCKED_ADDRESS' ? 502 : defaultStatus;
-      res.writeHead(status, {'content-type':'application/json; charset=utf-8','cache-control':'no-store'}).end(JSON.stringify({ok:false,error:{code,message}}));
+      res.writeHead(status, {
+        'content-type': 'application/json; charset=utf-8',
+        'cache-control': 'no-store',
+      }).end(JSON.stringify({ ok: false, error: { code, message } }));
     }
   });
   server.headersTimeout = 10_000;
   server.requestTimeout = 30_000;
   server.keepAliveTimeout = 5_000;
   server.maxRequestsPerSocket = 100;
-  return { server, listen: (port = 8787, host = '127.0.0.1') => new Promise((resolve,reject) => { server.once('error',reject); server.listen(port,host,() => { server.off('error',reject); resolve(server.address()); }); }) };
+  return {
+    server,
+    listen: (port = 8787, host = '127.0.0.1') => new Promise((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(port, host, () => {
+        server.off('error', reject);
+        resolve(server.address());
+      });
+    }),
+  };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const origins = String(process.env.SCANNER_ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
+  const origins = String(process.env.SCANNER_ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
   const app = createScannerServer({ allowedOrigins: origins });
-  app.listen(Number(process.env.SCANNER_PORT || 8787), process.env.SCANNER_HOST || '127.0.0.1').then(address => process.stdout.write(`TermsGuard scanner listening on ${address.address}:${address.port}\n`));
+  app.listen(Number(process.env.SCANNER_PORT || 8787), process.env.SCANNER_HOST || '127.0.0.1')
+    .then((address) => {
+      process.stdout.write(`TermsGuard scanner listening on ${address.address}:${address.port}\n`);
+    });
 }

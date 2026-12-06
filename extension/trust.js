@@ -199,7 +199,6 @@ const SLOTS = [
   { key: 'cookies', label: 'Cookies', flag: 'hasCookies' },
 ];
 
-/** Renders one document slot, or an explicit "not found" state. */
 function renderSlot(slot, profile) {
   const found = profile?.documents?.[slot.key] ?? null;
   if (!found) {
@@ -366,7 +365,9 @@ function renderRights(profile) {
   const missing = Array.isArray(profile?.missingRights) ? profile.missingRights : [];
 
   const granted = rights.length
-    ? `<ul class="tag-row">${rights.map((right) => `<li><span class="tag sev-${severityClass(right.severity)}">${escapeHtml(textOr(right.label, right.id))}</span></li>`).join('')}</ul>`
+    ? `<ul class="tag-row">${rights.map((right) => (
+      `<li><span class="tag sev-${severityClass(right.severity)}">${escapeHtml(textOr(right.label, right.id))}</span></li>`
+    )).join('')}</ul>`
     : '<p class="muted-line">No user rights were found in the stored documents.</p>';
 
   const absent = missing.length
@@ -387,7 +388,6 @@ function renderRights(profile) {
 /* Profile: policy history                                                     */
 /* -------------------------------------------------------------------------- */
 
-/** Renders one stored version as a table row. */
 function renderHistoryRow(entry) {
   const counts = entry?.changeCounts ?? {};
   const parts = [

@@ -77,7 +77,12 @@ export function buildAnalysisRequest(text, context = {}) {
         title: String(context.title ?? '').slice(0, 200),
         version: String(context.version ?? '').slice(0, 60),
         effectiveDate: String(context.effectiveDate ?? '').slice(0, 80),
-        extraction: { complete: !wasTruncated, analyzedChars: body.length, sourceChars: source.length, omittedChars: Math.max(0, source.length - body.length) },
+        extraction: {
+          complete: !wasTruncated,
+          analyzedChars: body.length,
+          sourceChars: source.length,
+          omittedChars: Math.max(0, source.length - body.length),
+        },
       },
       document: body,
     })}`,
