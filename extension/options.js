@@ -8,13 +8,35 @@
 
 import { PROVIDER_CATALOG, isKnownProvider } from './providers/index.js';
 import { escapeHtml } from './core/util.js';
+import { DEFAULT_SETTINGS, sanitizeSettings } from './core/storage.js';
 
 const THEME_KEY = 'prefs';
 
 const getElementById = (id) => document.getElementById(id);
 
-const storageGet = (keys) => new Promise((resolve) => chrome.storage.local.get(keys, resolve));
-const storageSet = (items) => new Promise((resolve) => chrome.storage.local.set(items, resolve));
+const storageGet = (keys) => new Promise((resolve, reject) => {
+  try {
+    chrome.storage.local.get(keys, (items) => {
+      const error = chrome.runtime.lastError;
+      if (error) reject(new Error(`Browser storage read failed: ${error.message}`));
+      else resolve(items ?? {});
+    });
+  } catch (error) {
+    reject(error);
+  }
+});
+
+const storageSet = (items) => new Promise((resolve, reject) => {
+  try {
+    chrome.storage.local.set(items, () => {
+      const error = chrome.runtime.lastError;
+      if (error) reject(new Error(`Browser storage write failed: ${error.message}`));
+      else resolve();
+    });
+  } catch (error) {
+    reject(error);
+  }
+});
 
 function sendMessage(message) {
   return new Promise((resolve) => {
@@ -44,18 +66,18 @@ function setStatus(message, kind = '') {
 
 async function loadSettings() {
   const response = await sendMessage({ action: 'getSettings' });
-  if (!response?.ok) {
-    // Fall back to direct storage when the worker is unavailable.
-    const stored = await storageGet('settings');
-    settings = { ...stored.settings };
-    apiKeys = { ...(settings.apiKeys ?? {}) };
+  const stored = await storageGet('settings');
+  if (stored.settings && typeof stored.settings === 'object') {
+    settings = sanitizeSettings(stored.settings);
+    apiKeys = { ...settings.apiKeys };
     return;
   }
-  settings = response.settings;
-  // The background worker redacts keys; the real values stay here untouched.
-  for (const entry of PROVIDER_CATALOG) {
-    if (settings.apiKeys?.[entry.id]) apiKeys[entry.id] = settings.apiKeys[entry.id];
+  if (response?.ok) {
+    settings = { ...DEFAULT_SETTINGS, ...response.settings, apiKeys: {} };
+    apiKeys = {};
+    return;
   }
+  throw new Error(response?.error || 'Saved settings are unavailable.');
 }
 
 async function persist(patch) {
@@ -65,9 +87,14 @@ async function persist(patch) {
     settings = response.settings;
     return true;
   }
-  settings = { ...settings, ...patch };
-  await storageSet({ settings });
-  return false;
+  try {
+    await storageSet({ settings: nextSettings });
+    settings = nextSettings;
+    return true;
+  } catch (error) {
+    setStatus(`Could not save settings: ${error.message}`, 'error');
+    return false;
+  }
 }
 
 /** Providers in the user's chosen order, followed by any not yet added. */
@@ -134,19 +161,20 @@ function syncKeyInputs() {
   for (const entry of PROVIDER_CATALOG) {
     if (!entry.requiresKey) continue;
     const input = getElementById(`key-${entry.id}`);
-    if (input) input.value = apiKeys[entry.id] ?? '';
+    if (!input) continue;
+    input.value = '';
+    input.placeholder = apiKeys[entry.id] ? 'Saved locally; enter a new key to replace' : entry.keyHint;
   }
 }
 
-function moveProvider(id, delta) {
+async function moveProvider(id, delta) {
   const order = orderedProviders();
   const index = order.indexOf(id);
   const next = index + delta;
   if (index === -1 || next < 0 || next >= order.length) return;
   [order[index], order[next]] = [order[next], order[index]];
-  settings.providerOrder = order;
+  if (!await persist({ providerOrder: order })) return;
   renderProviders();
-  void persist({ providerOrder: order });
   setStatus('Provider order saved.', 'ok');
 }
 
@@ -169,12 +197,23 @@ function applyTheme(dark) {
 }
 
 async function init() {
-  const stored = await storageGet(THEME_KEY);
+  let stored = {};
+  try {
+    stored = await storageGet(THEME_KEY);
+  } catch (error) {
+    setStatus(`Could not read the saved appearance setting: ${error.message}`, 'error');
+  }
   const prefersDark = globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
   const dark = typeof stored.prefs?.darkMode === 'boolean' ? stored.prefs.darkMode : prefersDark;
   applyTheme(dark);
 
-  await loadSettings();
+  try {
+    await loadSettings();
+  } catch (error) {
+    settings = { ...DEFAULT_SETTINGS };
+    setStatus(`Could not load saved settings: ${error.message}. Reload the extension before changing settings.`, 'error');
+    return;
+  }
   renderProviders();
 
   getElementById('local-only').checked = Boolean(settings.localOnly);
@@ -205,18 +244,24 @@ async function init() {
   });
 
   // --- Provider list interactions ---
-  getElementById('provider-list').addEventListener('click', (event) => {
+  getElementById('provider-list').addEventListener('click', async (event) => {
     const button = event.target.closest('button[data-act]');
     if (!button) return;
     const id = button.closest('.provider').dataset.id;
 
-    if (button.dataset.act === 'up') moveProvider(id, -1);
-    else if (button.dataset.act === 'down') moveProvider(id, 1);
+    if (button.dataset.act === 'up') await moveProvider(id, -1);
+    else if (button.dataset.act === 'down') await moveProvider(id, 1);
     else if (button.dataset.act === 'clear') {
+      const previousKey = apiKeys[id];
       delete apiKeys[id];
       const input = getElementById(`key-${id}`);
       if (input) input.value = '';
-      void persist({ apiKeys: { ...apiKeys } });
+      if (!await persist({ apiKeys: { ...apiKeys } })) {
+        if (previousKey) apiKeys[id] = previousKey;
+        if (input) input.placeholder = previousKey ? 'Saved locally; enter a new key to replace' : '';
+        return;
+      }
+      if (input) input.placeholder = PROVIDER_CATALOG.find((entry) => entry.id === id)?.keyHint ?? '';
       setStatus('API key removed.', 'ok');
     }
   });
@@ -229,14 +274,17 @@ async function init() {
     const providerConsents = { ...(settings.providerConsents ?? {}) };
     if (input.checked) providerConsents[id] = { version: 1, grantedAt: Date.now() };
     else delete providerConsents[id];
-    await persist({ providerConsents });
+    if (!await persist({ providerConsents })) {
+      input.checked = !input.checked;
+      return;
+    }
     setStatus(input.checked
       ? `${PROVIDER_CATALOG.find((entry) => entry.id === id)?.label} consent saved.`
       : 'Provider consent revoked. Future analyses stay on device unless another provider is consented.', 'ok');
   });
 
   // Keys and models are written on blur so a partial value is never stored.
-  getElementById('provider-list').addEventListener('blur', (event) => {
+  getElementById('provider-list').addEventListener('blur', async (event) => {
     const target = event.target;
     if (!(target instanceof HTMLInputElement)) return;
     const id = target.closest('.provider')?.dataset.id;
@@ -245,19 +293,26 @@ async function init() {
     if (target.id === `key-${id}`) {
       const value = target.value.trim();
       if (value && value !== '********') {
+        const previousKey = apiKeys[id];
         apiKeys[id] = value;
-        void persist({ apiKeys: { ...apiKeys } });
+        if (!await persist({ apiKeys: { ...apiKeys } })) {
+          if (previousKey) apiKeys[id] = previousKey;
+          else delete apiKeys[id];
+          target.value = '';
+          target.placeholder = previousKey ? 'Saved locally; enter a new key to replace' : '';
+          return;
+        }
+        target.value = '';
+        target.placeholder = 'Saved locally; enter a new key to replace';
         setStatus('API key saved locally.', 'ok');
-      } else if (!value) {
-        delete apiKeys[id];
-        void persist({ apiKeys: { ...apiKeys } });
       }
     } else if (target.id === `model-${id}`) {
+      const previousValue = settings.models?.[id] ?? '';
       const value = target.value.trim();
       const models = { ...(settings.models ?? {}) };
       if (value) models[id] = value;
       else delete models[id];
-      void persist({ models });
+      if (!await persist({ models })) target.value = previousValue;
     }
   }, true);
 
@@ -272,7 +327,7 @@ async function init() {
 
   getElementById('provider-list').addEventListener('dragover', (event) => event.preventDefault());
 
-  getElementById('provider-list').addEventListener('drop', (event) => {
+  getElementById('provider-list').addEventListener('drop', async (event) => {
     event.preventDefault();
     const dragged = event.dataTransfer.getData('text/plain');
     const targetItem = event.target.closest('.provider');
@@ -281,9 +336,8 @@ async function init() {
     const order = orderedProviders().filter((id) => id !== dragged);
     const at = order.indexOf(targetItem.dataset.id);
     order.splice(at, 0, dragged);
-    settings.providerOrder = order;
+    if (!await persist({ providerOrder: order })) return;
     renderProviders();
-    void persist({ providerOrder: order });
     setStatus('Provider order saved.', 'ok');
   });
 
@@ -293,14 +347,20 @@ async function init() {
 
   // --- Privacy controls ---
   getElementById('local-only').addEventListener('change', async (event) => {
-    await persist({ localOnly: event.target.checked });
+    if (!await persist({ localOnly: event.target.checked })) {
+      event.target.checked = settings.localOnly;
+      return;
+    }
     setStatus(event.target.checked
       ? 'Local only mode on. Documents will not be sent to any provider.'
       : 'Local only mode off.', 'ok');
   });
 
   getElementById('retention').addEventListener('change', async (event) => {
-    await persist({ retentionDays: Number(event.target.value) });
+    if (!await persist({ retentionDays: Number(event.target.value) })) {
+      event.target.value = String(settings.retentionDays);
+      return;
+    }
     setStatus('Retention period saved.', 'ok');
   });
 
@@ -310,7 +370,9 @@ async function init() {
     ['notify-on-high', 'notifyOnHighRisk'],
   ]) {
     getElementById(id).addEventListener('change', async (event) => {
-      await persist({ [key]: event.target.checked });
+      if (!await persist({ [key]: event.target.checked })) {
+        event.target.checked = settings[key];
+      }
     });
   }
 
@@ -329,10 +391,16 @@ async function init() {
   });
 
   getElementById('theme-toggle').addEventListener('click', async () => {
-    const dark = !document.body.classList.contains('dark');
+    const previousDark = document.body.classList.contains('dark');
+    const dark = !previousDark;
     applyTheme(dark);
-    await storageSet({ [THEME_KEY]: { darkMode: dark } });
+    try {
+      await storageSet({ [THEME_KEY]: { darkMode: dark } });
+    } catch (error) {
+      applyTheme(previousDark);
+      setStatus(`Could not save the appearance setting: ${error.message}`, 'error');
+    }
   });
 }
 
-void init();
+void init().catch((error) => setStatus(`Options page failed to initialize: ${error.message}`, 'error'));

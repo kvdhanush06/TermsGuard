@@ -145,3 +145,15 @@ footer {
 	width: auto;
 	margin-top: .35rem;
 }
+
+.scan-consent {
+	display: flex !important;
+	align-items: flex-start;
+	gap: .5rem;
+	font-weight: 400 !important;
+}
+
+.scan-consent input {
+	width: auto;
+	margin-top: .35rem;
+}

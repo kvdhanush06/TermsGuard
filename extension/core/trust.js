@@ -17,7 +17,9 @@
  * page of the same site roll up into one entity.
  */
 
-import { CATEGORY_GROUPS, CATEGORY_IDS, HIGH_IMPACT_CATEGORY_IDS, categoryLabel } from './taxonomy.js';
+import {
+  CATEGORY_GROUPS, CATEGORY_IDS, HIGH_IMPACT_CATEGORY_IDS, RIGHT_CATEGORY_IDS, categoryLabel,
+} from './taxonomy.js';
 import { DOC_TYPES, DOC_TYPE_LABELS } from './hash.js';
 import { getTimeline, listTrackedUrls } from './history.js';
 import { hostOf } from './util.js';
@@ -34,8 +36,6 @@ const SLOT_BY_DOC_TYPE = {
   [DOC_TYPES.REFUND]: 'refund',
   [DOC_TYPES.SUBPROCESSOR]: 'subprocessors',
 };
-
-const ALL_RIGHTS = ['access', 'delete', 'correct', 'export', 'opt_out'];
 
 /**
  * Builds the trust profile for one host.
@@ -146,9 +146,9 @@ export function buildTrustProfile(store, host, trackers = null) {
       .filter((id) => allCategories[id].severity === 'High' || HIGH_IMPACT_CATEGORY_IDS.includes(id))
       .map((id) => allCategories[id])
       .sort((a, b) => (SEVERITY_WEIGHT[b.severity] ?? 0) - (SEVERITY_WEIGHT[a.severity] ?? 0)),
-    rights: ALL_RIGHTS.filter((id) => allCategories[id])
+    rights: RIGHT_CATEGORY_IDS.filter((id) => allCategories[id])
       .map((id) => ({ id, label: categoryLabel(id), severity: allCategories[id].severity })),
-    missingRights: ALL_RIGHTS.filter((id) => !allCategories[id]).map((id) => categoryLabel(id)),
+    missingRights: RIGHT_CATEGORY_IDS.filter((id) => !allCategories[id]).map((id) => categoryLabel(id)),
     clauses: allClauses.sort((a, b) => (SEVERITY_WEIGHT[b.severity] ?? 0) - (SEVERITY_WEIGHT[a.severity] ?? 0)),
     history,
     overallRisk: riskLevels.length

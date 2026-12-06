@@ -10,26 +10,54 @@ const CATEGORY_IDS = new Set([
   'contacts',
   'browsing_activity',
   'payment_information',
+  'sensitive_data',
+  'precise_location',
+  'approximate_location',
+  'biometric_data',
+  'health_data',
+  'children_data',
+  'communications_content',
+  'device_fingerprinting',
+  'social_graph',
+  'inferred_interests',
   'advertising',
   'personalization',
   'analytics',
   'ai_training',
   'profiling',
   'service_improvement',
+  'human_review',
+  'automated_decisions',
+  'cross_context_advertising',
+  'fraud_prevention',
   'vendors',
   'advertisers',
   'affiliates',
   'government',
   'business_transfers',
   'partners',
+  'independent_controllers',
+  'data_brokers',
+  'international_transfers',
+  'transfer_safeguards',
   'retention_duration',
   'deletion_conditions',
+  'event_based_retention',
+  'account_closure_deletion',
+  'backup_retention',
+  'legal_holds',
+  'deidentification',
+  'residual_copies',
   'access',
   'delete',
   'correct',
   'export',
   'opt_out',
   'consent_withdrawal',
+  'objection',
+  'appeals_complaints',
+  'regional_rights',
+  'identity_verification',
   'account_termination',
   'liability',
   'arbitration',
@@ -38,6 +66,15 @@ const CATEGORY_IDS = new Set([
   'content_rights',
   'automatic_renewal',
   'unilateral_changes',
+  'warranty_disclaimer',
+  'indemnity',
+  'governing_law',
+  'venue',
+  'cancellation',
+  'license_duration',
+  'sublicensing',
+  'notice_period',
+  'user_remedies',
 ]);
 const getElementById = (id) => document.getElementById(id);
 const createElement = (tag, text = '', className = '') => {
@@ -45,6 +82,9 @@ const createElement = (tag, text = '', className = '') => {
   if (text) element.textContent = String(text);
   if (className) element.className = className;
   return element;
+};
+const setHistoryStatus = (message) => {
+  getElementById('history-status').textContent = message;
 };
 const isValidHttpUrl = (value) => {
   try {
@@ -56,7 +96,10 @@ const isValidHttpUrl = (value) => {
 const isValidServiceUrl = (value) => {
   try {
     const url = new URL(value);
-    const isLoopbackHost = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+    const isLoopbackHost = url.hostname === 'localhost'
+      || url.hostname.endsWith('.localhost')
+      || url.hostname === '[::1]'
+      || /^127\./.test(url.hostname);
     return (url.protocol === 'https:' || (url.protocol === 'http:' && isLoopbackHost))
       && !url.username && !url.password && (url.pathname === '/' || url.pathname === '')
       && !url.search && !url.hash;
@@ -74,16 +117,44 @@ const sanitizeReportUrl = (value) => {
   catch { return ''; }
 };
 function readHistory() {
+  setHistoryStatus('');
+  let stored;
   try {
-    const records = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
-    if (!Array.isArray(records)) return [];
-    const cutoff = Date.now() - RETENTION_DAYS * 86400000;
-    return records.filter((r) => {
-      if (!r || !Number.isFinite(r.savedAt) || r.savedAt < cutoff || typeof r.report !== 'object') return false;
-      try { validateScanPayload({ ok: true, scan: r.report }); return true; } catch { return false; }
-    })
-      .slice(0, MAX_HISTORY);
-  } catch { return []; }
+    stored = localStorage.getItem(HISTORY_KEY);
+  } catch {
+    setHistoryStatus('Stored report history could not be read. Check browser storage access; existing data was left untouched.');
+    return [];
+  }
+  if (stored === null) return [];
+
+  let records;
+  try { records = JSON.parse(stored); }
+  catch { records = null; }
+  if (!Array.isArray(records)) {
+    try {
+      localStorage.removeItem(HISTORY_KEY);
+    } catch {
+      setHistoryStatus('Invalid stored report history could not be removed. Check browser storage access.');
+      return [];
+    }
+    setHistoryStatus('Invalid stored report history was removed.');
+    return [];
+  }
+
+  const cutoff = Date.now() - RETENTION_DAYS * 86400000;
+  const retained = records.filter((r) => {
+    if (!r || !Number.isFinite(r.savedAt) || r.savedAt < cutoff || typeof r.report !== 'object') return false;
+    try { validateScanPayload({ ok: true, scan: r.report }); return true; } catch { return false; }
+  })
+    .slice(0, MAX_HISTORY);
+  if (retained.length !== records.length) {
+    try {
+      localStorage.setItem(HISTORY_KEY, JSON.stringify(retained));
+    } catch {
+      setHistoryStatus('Expired or invalid reports could not be removed from browser storage. Clear history or check browser storage access.');
+    }
+  }
+  return retained;
 }
 function saveHistory(records) {
   try {
@@ -121,6 +192,14 @@ function buildFinding(heading, clause, fallbackDetail = '') {
   if (quote) article.append(createElement('blockquote', `Evidence: “${quote}”`, 'evidence'));
   return article;
 }
+function buildSummaryInsight(finding) {
+  const article = createElement('article', '', 'finding');
+  article.dataset.severity = finding.severity || 'Unknown';
+  article.append(createElement('h3', finding.title || 'Summary insight'));
+  article.append(labeledText('Severity', finding.severity));
+  article.append(labeledText('Summary', finding.detail));
+  return article;
+}
 function renderReport(report) {
   const root = getElementById('report-view'); root.replaceChildren();
   const a = report.analysis || {};
@@ -134,14 +213,12 @@ function renderReport(report) {
   root.append(createElement('p', `Document type: ${a.meta?.docType || 'unknown'} · Overall severity: ${a.risk?.level || 'Unknown'} (informational)`));
   root.append(labeledText('Risk rationale', a.risk?.rationale));
   root.append(createElement('p', a.summary || 'No summary available.'));
-  for (const finding of (Array.isArray(a.careAbout) ? a.careAbout : [])) {
-    root.append(buildFinding(finding.title || 'Important finding', {
-      plainEnglish: finding.detail,
-      whyItMatters: finding.detail,
-      userImpact: finding.detail,
-      severity: finding.severity,
-      evidence: [],
-    }));
+  if (Array.isArray(a.careAbout) && a.careAbout.length) {
+    root.append(createElement('h3', 'Summary insights'));
+    root.append(createElement('p', 'These are overview points. The source-backed clause sections below retain the original policy text and available explanations.'));
+    for (const finding of a.careAbout) {
+      if (finding && typeof finding === 'object') root.append(buildSummaryInsight(finding));
+    }
   }
   if (a.extraction?.complete !== true) {
     root.append(createElement('p', `Partial extraction: analyzed ${a.extraction?.analyzedChars || 0} of ${a.extraction?.sourceChars || 0} characters; ${a.extraction?.omittedChars || 0} omitted. Treat the report as incomplete.`));
@@ -190,7 +267,7 @@ function renderProfile(record, allRecords = readHistory()) {
     .sort((a, b) => a.savedAt - b.savedAt);
   root.append(createElement('h3', host));
   root.append(createElement('p',
-    `Website profile from ${records.length} saved or current policy report${records.length === 1 ? '' : 's'}. Static server scans do not reveal browser cookies, storage, or runtime requests.`,
+    `This local profile combines ${records.length} saved or current report${records.length === 1 ? '' : 's'} for this website, grouped by document type. The timeline shows up to 20 reports. Static server scans do not reveal browser cookies, storage, or runtime requests.`,
   ));
   const typeLabels = { privacy_policy: 'Privacy', terms_of_service: 'Terms', cookie_policy: 'Cookies', data_policy: 'Data policy' };
   const byType = new Map();
@@ -316,9 +393,9 @@ function renderComparison(records) {
     const b = records[Number(newSelect.value)]?.report?.analysis;
     if (!a || !b) return;
     if (!a.meta?.docType || a.meta.docType !== b.meta?.docType) {
-      root.append(createElement('p',
-        'These reports are not comparable because they use different or unknown document types. Compare two Privacy Policies or two Terms documents.',
-      ));
+      const earlierType = String(a.meta?.docType || 'unknown').replaceAll('_', ' ');
+      const laterType = String(b.meta?.docType || 'unknown').replaceAll('_', ' ');
+      root.append(createElement('p', `Cannot compare ${earlierType} with ${laterType}. Choose reports with the same known document type, such as two Privacy Policies.`));
       return;
     }
     const table = createElement('ul');
@@ -364,7 +441,12 @@ function validateScanPayload(payload) {
     || !Number.isSafeInteger(a.extraction.analyzedChars) || a.extraction.analyzedChars < 0 || a.extraction.analyzedChars > 60_000
     || !Number.isSafeInteger(a.extraction.sourceChars) || a.extraction.sourceChars < a.extraction.analyzedChars || a.extraction.sourceChars > 5_000_000
     || !Number.isSafeInteger(a.extraction.omittedChars) || a.extraction.omittedChars < 0 || a.extraction.omittedChars > 5_000_000
-    || !a.categories || typeof a.categories !== 'object' || Array.isArray(a.categories)) fail();
+    || !a.categories || typeof a.categories !== 'object' || Array.isArray(a.categories)
+    || (a.careAbout !== undefined && (!Array.isArray(a.careAbout) || a.careAbout.length > 20
+      || a.careAbout.some((item) => !item || typeof item !== 'object'
+        || typeof item.title !== 'string' || item.title.length > 200
+        || typeof item.detail !== 'string' || item.detail.length > 600
+        || !['Low', 'Medium', 'High'].includes(item.severity))))) fail();
   const surface = r.observations?.staticPage;
   if (!surface || surface.coverage !== 'static-html-only'
     || !Array.isArray(surface.thirdPartyScripts) || surface.thirdPartyScripts.length > 25
@@ -429,12 +511,30 @@ getElementById('scan-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const target = getElementById('policy-url').value.trim();
   const service = getElementById('service-url').value.trim().replace(/\/$/, '');
-  if (!isValidHttpUrl(target) || !isValidServiceUrl(service)) {
-    getElementById('status').textContent = 'Enter a public HTTP or HTTPS policy URL and a trusted HTTPS scan service (or the local loopback service), without embedded credentials.';
+  const tokenInput = getElementById('service-token');
+  const scannerToken = tokenInput.value.trim();
+  const scanConsent = getElementById('scan-consent');
+  if (!scanConsent.checked) {
+    getElementById('status').textContent = 'Confirm that you want to send this policy URL to the configured scan service.';
     return;
   }
+  if (!isValidHttpUrl(target) || !isValidServiceUrl(service)) {
+    getElementById('status').textContent = 'Enter a public HTTP or HTTPS policy URL and a trusted HTTPS scan service (or the local loopback service), without embedded credentials.';
+    scanConsent.checked = false;
+    return;
+  }
+  const serviceHost = new URL(service).hostname;
+  const loopbackService = serviceHost === 'localhost' || serviceHost.endsWith('.localhost')
+    || serviceHost === '[::1]' || /^127\./.test(serviceHost);
+  if (!loopbackService && !scannerToken) {
+    getElementById('status').textContent = 'Enter the access token for the remote scan service. Do not use a public scanner without authentication.';
+    scanConsent.checked = false;
+    return;
+  }
+  scanConsent.checked = false;
   getElementById('status').textContent = 'Submitting the URL to the configured scan service…';
   const submit = event.currentTarget.querySelector('button[type="submit"]'); submit.disabled = true;
+  scanConsent.disabled = true;
   try {
     const controller = new AbortController();
     const requestTimer = setTimeout(() => controller.abort(), 35_000);
@@ -442,7 +542,10 @@ getElementById('scan-form').addEventListener('submit', async (event) => {
     try {
       response = await fetch(`${service}/api/scan`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: {
+          'content-type': 'application/json',
+          ...(scannerToken ? { authorization: `Bearer ${scannerToken}` } : {}),
+        },
         body: JSON.stringify({ url: target }),
         credentials: 'omit',
         cache: 'no-store',
@@ -475,12 +578,23 @@ getElementById('scan-form').addEventListener('submit', async (event) => {
   } catch (error) {
     const guidance = 'Check that the configured TermsGuard scan service is running and allows this page origin.';
     getElementById('status').textContent = `Could not analyze this URL: ${error.message}. ${guidance}`;
-  } finally { submit.disabled = false; }
+  } finally {
+    tokenInput.value = '';
+    submit.disabled = false;
+    scanConsent.disabled = false;
+    scanConsent.checked = false;
+  }
 });
 getElementById('clear-history').addEventListener('click', () => {
   try {
     localStorage.removeItem(HISTORY_KEY);
-  } catch {}
+    if (localStorage.getItem(HISTORY_KEY) !== null) throw new Error('History remains in browser storage.');
+  } catch {
+    setHistoryStatus('Could not confirm that local history was cleared. Browser storage may be unavailable; no success was recorded.');
+    getElementById('status').textContent = 'Local history could not be cleared. Check browser storage access and try again.';
+    return;
+  }
+  setHistoryStatus('');
   renderHistory();
   renderProfile(null);
   getElementById('report-view').replaceChildren(createElement('p', 'No report yet.'));

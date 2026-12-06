@@ -11,7 +11,9 @@
  */
 
 import { clampText, tokenSet, similarity } from './util.js';
-import { CATEGORY_GROUPS, HIGH_IMPACT_CATEGORY_IDS, isCategoryId } from './taxonomy.js';
+import {
+  CATEGORY_GROUPS, HIGH_IMPACT_CATEGORY_IDS, RIGHT_CATEGORY_IDS, isCategoryId,
+} from './taxonomy.js';
 import { normalizeAnalysis } from './schema.js';
 import { verifyEvidenceSpan } from './evidence.js';
 
@@ -29,6 +31,16 @@ const CATEGORY_DETECTORS = {
   contacts: { weight: 4, phrases: ['address book', 'contacts', 'contact list', 'your contacts'] },
   browsing_activity: { weight: 3, phrases: ['browsing history', 'search history', 'pages you visit', 'clickstream', 'browsing activity', 'referrer'] },
   payment_information: { weight: 4, phrases: ['payment information', 'credit card', 'card number', 'billing information', 'bank account', 'payment details', 'cvv'] },
+  sensitive_data: { weight: 6, phrases: ['sensitive personal information', 'sensitive personal data', 'special category data', 'special categories of personal data'] },
+  precise_location: { weight: 5, phrases: ['precise geolocation', 'precise location', 'exact location'] },
+  approximate_location: { weight: 2, phrases: ['approximate location', 'general location', 'coarse location'] },
+  biometric_data: { weight: 5, phrases: ['biometric data', 'biometric information', 'face geometry', 'facial template', 'voiceprint'] },
+  health_data: { weight: 5, phrases: ['health information', 'health data', 'medical records', 'health-related information', 'diagnosis information'] },
+  children_data: { weight: 5, phrases: ["children's personal information", "children's personal data", 'personal data of children', 'information about children', 'under the age of 13', 'under the age of 16'] },
+  communications_content: { weight: 4, phrases: ['message content', 'contents of your messages', 'private communications', 'email content', 'communications content'] },
+  device_fingerprinting: { weight: 4, phrases: ['device fingerprinting', 'browser fingerprinting', 'device fingerprint', 'fingerprinting technology'] },
+  social_graph: { weight: 3, phrases: ['social graph', 'people you are connected with', 'people you interact with', 'your connections on the service'] },
+  inferred_interests: { weight: 3, phrases: ['inferred interests', 'infer your interests', 'interests inferred from', 'derive your preferences', 'preferences inferred from'] },
   advertising: { weight: 3, phrases: ['advertising', 'ad partners', 'third-party advertising', 'targeted ads', 'ad network', 'marketing purposes'] },
   personalization: { weight: 2, phrases: ['personalize', 'personalized content', 'recommendations', 'customize your experience', 'tailor content'] },
   analytics: { weight: 2, phrases: ['analytics', 'usage statistics', 'measure the performance', 'site analytics', 'telemetry', 'crash reports'] },
@@ -47,20 +59,38 @@ const CATEGORY_DETECTORS = {
     ],
   },
   service_improvement: { weight: 2, phrases: ['improve our services', 'improve the service', 'service improvement', 'improve and develop our services'] },
+  human_review: { weight: 4, phrases: ['human review', 'reviewed by human reviewers', 'reviewed by our employees', 'manual review of your content', 'our personnel may review'] },
+  automated_decisions: { weight: 4, phrases: ['automated decision-making', 'automated decision making', 'solely automated decisions', 'decisions made automatically about you', 'automated processing to evaluate'] },
+  cross_context_advertising: { weight: 4, phrases: ['cross-context behavioral advertising', 'cross-context behavioural advertising', 'across services for targeted advertising', 'activity across different services for advertising'] },
+  fraud_prevention: { weight: 2, phrases: ['fraud prevention', 'detect and prevent fraud', 'prevent fraudulent activity', 'security and abuse prevention'] },
   vendors: { weight: 2, phrases: ['service providers', 'third-party service providers', 'vendors', 'subprocessors', 'sub-processors', 'suppliers'] },
   advertisers: { weight: 3, phrases: ['advertisers', 'advertising partners', 'adtech', 'data broker', 'data brokers'] },
   partners: { weight: 3, phrases: ['business partners', 'our partners', 'partners and service providers'] },
+  independent_controllers: { weight: 3, phrases: ['independent controller', 'independent controllers', 'separate controller', 'controller for its own purposes'] },
+  data_brokers: { weight: 4, phrases: ['data brokers', 'data broker', 'sell your information to brokers', 'personal information aggregators'] },
+  international_transfers: { weight: 4, phrases: ['international transfers', 'cross-border transfers', 'transfer your data outside your country', 'transfer data outside the european economic area', 'transfer data outside the eea'] },
+  transfer_safeguards: { weight: 2, phrases: ['standard contractual clauses', 'adequacy decision', 'transfer impact assessment', 'data transfer safeguards', 'international data transfer agreement'] },
   affiliates: { weight: 2, phrases: ['affiliates', 'group companies', 'our affiliates', 'companies within our group', 'related entities'] },
   government: { weight: 4, phrases: ['law enforcement', 'government authorities', 'court order', 'subpoena', 'regulatory authorities', 'lawful request'] },
   business_transfers: { weight: 3, phrases: ['merger', 'acquisition', 'sale of assets', 'business transfer', 'change of control', 'bankruptcy'] },
   retention_duration: { weight: 1, phrases: ['retain', 'retention period', 'keep your data', 'store your data for', 'for as long as', 'indefinitely'] },
   deletion_conditions: { weight: 1, phrases: ['delete your data', 'deletion request', 'right to erasure', 'delete your account', 'removal of data'] },
+  event_based_retention: { weight: 2, phrases: ['for as long as necessary', 'until the purpose is fulfilled', 'until the end of the purpose', 'until your account is closed', 'until we no longer need'] },
+  account_closure_deletion: { weight: 2, phrases: ['after account closure', 'when you close your account', 'following account termination', 'after your account is closed'] },
+  backup_retention: { weight: 2, phrases: ['backup copies', 'back-up copies', 'backup systems', 'archival backups', 'backups may retain'] },
+  legal_holds: { weight: 2, phrases: ['legal hold', 'litigation hold', 'preserve records for legal proceedings', 'retain to comply with legal obligations'] },
+  deidentification: { weight: 2, phrases: ['de-identify', 'deidentify', 'de-identified', 'anonymize your data', 'anonymise your data', 'anonymized data'] },
+  residual_copies: { weight: 2, phrases: ['residual copies', 'remaining copies', 'residual data', 'copies may persist', 'copies may remain'] },
   access: { weight: 1, phrases: ['right to access', 'access your data', 'request a copy', 'data portability', 'right to data portability'] },
   delete: { weight: 1, phrases: ['right to delete', 'delete your personal data', 'delete your data', 'request deletion', 'deletion request', 'right to erasure'] },
   correct: { weight: 1, phrases: ['right to correct', 'correct inaccurate', 'rectif', 'update your information', 'right to rectification'] },
   export: { weight: 1, phrases: ['export your data', 'export a copy', 'download your data', 'transfer a copy', 'portability', 'json or csv'] },
   opt_out: { weight: 1, phrases: ['opt out', 'opt-out', 'optout', 'unsubscribe', 'do not sell my personal information', 'limit the use of my sensitive'] },
   consent_withdrawal: { weight: 1, phrases: ['withdraw your consent', 'withdraw consent at any time', 'withdraw consent'] },
+  objection: { weight: 1, phrases: ['right to object', 'object to processing', 'right to restrict processing'] },
+  appeals_complaints: { weight: 1, phrases: ['appeal a decision', 'appeal the outcome', 'lodge a complaint', 'file a complaint', 'complaint with a supervisory authority', 'grievance procedure'] },
+  regional_rights: { weight: 1, phrases: ['state-specific privacy rights', 'rights under your state privacy law', 'rights depending on where you live', 'rights available in your region'] },
+  identity_verification: { weight: 1, phrases: ['verify your identity before', 'identity verification for requests', 'confirm your identity before processing your request'] },
   account_termination: { weight: 3, phrases: ['suspend your account', 'terminate your account', 'close your account', 'terminate access', 'suspend access'] },
   liability: {
     weight: 4,
@@ -87,6 +117,15 @@ const CATEGORY_DETECTORS = {
       'change the terms without notice', 'modify the agreement without notice',
     ],
   },
+  warranty_disclaimer: { weight: 4, phrases: ['disclaim all warranties', 'without warranties of any kind', 'as is and as available', 'no warranties are made', 'warranty disclaimer'] },
+  indemnity: { weight: 4, phrases: ['indemnify us', 'indemnify and hold harmless', 'hold us harmless', 'your indemnification obligations'] },
+  governing_law: { weight: 2, phrases: ['governed by the laws of', 'governing law', 'laws of the state of'] },
+  venue: { weight: 2, phrases: ['exclusive jurisdiction of the courts', 'courts located in', 'venue for any dispute', 'submit to the jurisdiction of'] },
+  cancellation: { weight: 3, phrases: ['cancel your subscription', 'cancellation policy', 'cancel at least', 'cancellation request', 'how to cancel your subscription'] },
+  license_duration: { weight: 3, phrases: ['perpetual license', 'perpetual licence', 'license survives termination', 'licence survives termination', 'survive termination of this agreement'] },
+  sublicensing: { weight: 3, phrases: ['sublicense your content', 'sublicensable license', 'right to sublicense', 'may sublicense'] },
+  notice_period: { weight: 2, phrases: ['notice period', 'provide written notice within', 'give us at least', 'days advance notice'] },
+  user_remedies: { weight: 3, phrases: ['your sole remedy', 'exclusive remedy', 'limited remedies', 'notice and cure period', 'remedy at our discretion'] },
 };
 
 const NEGATING_PREFIX = /\b(not|no|never|will not|do not|does not|without)\b[^.]{0,40}$/;
@@ -230,6 +269,43 @@ const IMPACT_TEXT = {
   service_improvement: 'Data used to improve a service may be retained or analyzed beyond providing the feature you requested.',
   partners: 'Business partners may receive or use data under terms that differ from the service itself.',
   consent_withdrawal: 'The policy describes whether and how you can withdraw consent for optional data use.',
+  sensitive_data: 'Sensitive information can create greater privacy and misuse risks; check what is included and how it is protected.',
+  precise_location: 'Precise location can reveal where you live, work, and travel.',
+  approximate_location: 'Approximate location can still reveal patterns about where you spend time.',
+  biometric_data: 'Biometric identifiers can be difficult or impossible to replace if exposed.',
+  health_data: 'Health information can reveal highly personal details about you.',
+  children_data: 'Information about children can require additional care and safeguards.',
+  communications_content: 'Message and email content may include sensitive details shared with other people.',
+  device_fingerprinting: 'Device fingerprinting can help recognize a device even when cookies are cleared.',
+  social_graph: 'Connection data can reveal relationships and information about other people.',
+  inferred_interests: 'Inferred interests may affect the content, advertising, or decisions shown to you.',
+  human_review: 'Human review can expose submitted content to personnel or reviewers.',
+  automated_decisions: 'Automated decisions may affect you without a person reviewing each case.',
+  cross_context_advertising: 'Cross-context advertising can connect activity from different services.',
+  fraud_prevention: 'Security and fraud checks may involve analyzing account or activity signals.',
+  independent_controllers: 'An independent controller may use shared data for its own stated purposes.',
+  data_brokers: 'Data brokers may combine or resell information from multiple sources.',
+  international_transfers: 'International transfers can place data under different legal and operational safeguards.',
+  transfer_safeguards: 'Transfer safeguards describe protections used when data moves across borders.',
+  event_based_retention: 'Event-based retention depends on when a stated purpose or event ends.',
+  account_closure_deletion: 'Closing an account may not immediately remove every related record.',
+  backup_retention: 'Backup copies may remain after the active account data is deleted.',
+  legal_holds: 'Legal holds can delay deletion while records are preserved for a stated reason.',
+  deidentification: 'De-identification may reduce direct identification, but the result depends on the method and context.',
+  residual_copies: 'Residual copies may remain in systems after a deletion request is processed.',
+  objection: 'An objection right may let you challenge certain data uses.',
+  appeals_complaints: 'Appeal and complaint routes describe how to challenge a decision or raise a concern.',
+  regional_rights: 'Available rights may depend on where you live.',
+  identity_verification: 'Identity checks can affect how you submit or complete a privacy request.',
+  warranty_disclaimer: 'Warranty disclaimers can limit promises about service quality or availability.',
+  indemnity: 'Indemnity terms may require you to cover specified claims or costs.',
+  governing_law: 'Governing-law terms identify which jurisdiction’s law the agreement names.',
+  venue: 'Venue terms identify where specified disputes may be heard.',
+  cancellation: 'Cancellation terms can set steps or deadlines for ending a paid service.',
+  license_duration: 'A license that survives termination may continue after you stop using the service.',
+  sublicensing: 'Sublicensing can let recipients pass licensed rights to others.',
+  notice_period: 'Notice periods can set deadlines for objections, cancellation, or claims.',
+  user_remedies: 'Remedy terms describe what the agreement says may be available after a problem.',
 };
 
 /** Short, human-readable headlines for the "what should I care about" list. */
@@ -268,6 +344,43 @@ const CATEGORY_TITLES = {
   service_improvement: 'Data is used to improve the service',
   partners: 'Data is shared with business partners',
   consent_withdrawal: 'You can withdraw consent',
+  sensitive_data: 'Sensitive personal data is described',
+  precise_location: 'Precise location is described',
+  approximate_location: 'Approximate location is described',
+  biometric_data: 'Biometric data is described',
+  health_data: 'Health information is described',
+  children_data: "Children's data is described",
+  communications_content: 'Message or communication content is described',
+  device_fingerprinting: 'Device fingerprinting is described',
+  social_graph: 'Your connections or social graph are described',
+  inferred_interests: 'Inferences about your interests are described',
+  human_review: 'Human review of information is described',
+  automated_decisions: 'Automated decisions are described',
+  cross_context_advertising: 'Cross-context advertising is described',
+  fraud_prevention: 'Fraud and security processing is described',
+  independent_controllers: 'Independent controllers may receive data',
+  data_brokers: 'Data brokers are mentioned',
+  international_transfers: 'International data transfers are described',
+  transfer_safeguards: 'Cross-border transfer safeguards are described',
+  event_based_retention: 'Retention depends on a stated event or purpose',
+  account_closure_deletion: 'Deletion after account closure is described',
+  backup_retention: 'Retention in backups is described',
+  legal_holds: 'Legal retention or preservation is described',
+  deidentification: 'De-identification or anonymization is described',
+  residual_copies: 'Residual copies after deletion are described',
+  objection: 'A right to object is described',
+  appeals_complaints: 'Appeal or complaint routes are described',
+  regional_rights: 'Region-specific rights are described',
+  identity_verification: 'Identity checks for requests are described',
+  warranty_disclaimer: 'Warranty disclaimers are described',
+  indemnity: 'Indemnity obligations are described',
+  governing_law: 'Governing law is specified',
+  venue: 'A dispute venue is specified',
+  cancellation: 'Cancellation terms are described',
+  license_duration: 'Content-license duration is described',
+  sublicensing: 'Sublicensing rights are described',
+  notice_period: 'A notice period is specified',
+  user_remedies: 'User remedies are described',
 };
 
 function userImpactFor(categoryId) {
@@ -279,18 +392,18 @@ function scoreRisk(categories) {
   let score = 8;
   let high = 0;
   let medium = 0;
-  const rights = ['access', 'delete', 'correct', 'export', 'opt_out', 'consent_withdrawal'];
   let rightsFound = 0;
 
   for (const [id, bucket] of Object.entries(categories)) {
     if (bucket.severity === 'High') { high += 1; score += 9; }
     else if (bucket.severity === 'Medium') { medium += 1; score += 5; }
     else score += 2;
-    if (rights.includes(id)) rightsFound += 1;
+    if (RIGHT_CATEGORY_IDS.includes(id)) rightsFound += 1;
   }
 
-  // A policy with strong data practices and no user rights is still a risk.
-  score += (rights.length - rightsFound) * 4;
+  // Scale the existing maximum rights signal so adding tracked rights does not
+  // inflate every local risk score. Unmentioned rights are not proof they are unavailable.
+  score += Math.round(((RIGHT_CATEGORY_IDS.length - rightsFound) * 24) / RIGHT_CATEGORY_IDS.length);
   score = Math.max(0, Math.min(100, Math.round(score)));
 
   const level = score >= 65 ? 'High' : score >= 35 ? 'Medium' : 'Low';
@@ -346,7 +459,7 @@ export function analyzeLocally(rawText, context = {}) {
     risk: {
       level: risk.level,
       score: risk.score,
-      rationale: `Local heuristic scan found ${risk.high} high-impact and ${risk.medium} moderate data practices, and ${risk.rightsFound} of 6 user rights referenced.`,
+      rationale: `Local heuristic scan found ${risk.high} high-impact and ${risk.medium} moderate data practices, and mentions ${risk.rightsFound} of ${RIGHT_CATEGORY_IDS.length} tracked user-right categories. A right not mentioned here may still be available elsewhere.`,
     },
     categories: Object.fromEntries(Object.entries(categories).map(([id, bucket]) => [id, {
       ...bucket,

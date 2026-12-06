@@ -24,7 +24,7 @@ import {
 } from './core/storage.js';
 import { contentHash, detectDocType, detectVersion, detectEffectiveDate } from './core/hash.js';
 import { isValidAnalysis } from './core/schema.js';
-import { isHttpUrl, hostOf, clampText } from './core/util.js';
+import { isHttpUrl, hostOf, clampText, sanitizeStoredUrl } from './core/util.js';
 
 /** Hard limits. Legal pages can be long; they cannot be unbounded. */
 const MAX_TEXT_CHARS = 60000;
@@ -92,6 +92,14 @@ export function parseAnalyzeMessage(message) {
   if (typeof message.url !== 'string' || message.url.length > MAX_URL_CHARS) return null;
   if (!isHttpUrl(message.url)) return null;
   const title = typeof message.title === 'string' ? clampText(message.title, MAX_TITLE_CHARS) : '';
+  const source = message.source && typeof message.source === 'object' && !Array.isArray(message.source)
+    ? message.source
+    : {};
+  const retrievedAt = Date.parse(source.retrievedAt);
+  const canonicalUrl = sanitizeStoredUrl(source.canonicalUrl);
+  const language = typeof source.language === 'string' && /^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/i.test(source.language)
+    ? source.language.slice(0, 35)
+    : '';
   const extraction = message.extraction && typeof message.extraction === 'object'
     ? {
       complete: message.extraction.complete === true && rawText.length <= MAX_TEXT_CHARS,
@@ -102,7 +110,26 @@ export function parseAnalyzeMessage(message) {
         : typeof message.extraction.reason === 'string' ? message.extraction.reason.slice(0, 100) : null,
     }
     : { complete: true, analyzedChars: text.length, sourceChars: text.length, omittedChars: 0, reason: null };
-  return { text, url: message.url, title, extraction };
+  return {
+    text,
+    url: message.url,
+    title,
+    extraction,
+    allowHosted: message.allowHosted === true,
+    provenance: {
+      requestedUrl: sanitizeStoredUrl(message.url),
+      finalUrl: sanitizeStoredUrl(message.url),
+      canonicalUrl: canonicalUrl || null,
+      retrievedAt: Number.isFinite(retrievedAt) && retrievedAt <= Date.now() + 60_000
+        ? new Date(retrievedAt).toISOString()
+        : new Date().toISOString(),
+      language,
+      jurisdiction: null,
+      jurisdictionConfidence: null,
+      extractionMethod: 'browser-dom-text',
+      extractionVersion: 'dom-text-v1',
+    },
+  };
 }
 
 function notify(id, title, message, priority = 0) {
@@ -122,7 +149,7 @@ function notify(id, title, message, priority = 0) {
 /**
  * Full pipeline for one document: analyse, record, diff, notify.
  */
-export async function analyzeDocument({ text, url, title, extraction }) {
+export async function analyzeDocument({ text, url, title, extraction, provenance, allowHosted = false }) {
   const settings = await getSettings();
   const host = hostOf(url);
 
@@ -135,12 +162,16 @@ export async function analyzeDocument({ text, url, title, extraction }) {
     effectiveDate: detectEffectiveDate(text),
     contentHash: contentHash(text),
     extraction,
+    ...provenance,
   };
 
   const analysis = await runAnalysis({
     text,
     context,
-    settings: { ...settings, providerOrder: providersAllowedByConsent(settings) },
+    settings: {
+      ...settings,
+      providerOrder: providersAllowedByConsent(settings).filter((id) => allowHosted || id === 'ollama'),
+    },
   });
   if (!isValidAnalysis(analysis)) throw new Error('ANALYSIS_INVALID');
 

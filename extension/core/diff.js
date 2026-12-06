@@ -23,6 +23,18 @@ const SEVERITY_WEIGHT = { High: 3, Medium: 2, Low: 1 };
 
 /** Clause pairs below this similarity are considered unrelated. */
 const CLAUSE_MATCH_THRESHOLD = 0.55;
+const CLAUSE_CATEGORY_CHANGE_THRESHOLD = 0.72;
+const MEANING_QUALIFIER = /\b(?:must\s+not|shall\s+not|will\s+not|may\s+not|do\s+not|does\s+not|not\s+required\s+to|not\s+obligated\s+to|only\s+if|unless|except|subject\s+to|where\s+permitted\s+by\s+law|for\s+as\s+long\s+as\s+necessary|reasonable\s+efforts|reasonable\s+measures|at\s+(?:our|its)\s+sole\s+discretion|without\s+notice|with\s+notice|after\s+termination|survives?\s+termination|must|shall|will|may|can|could|might|should|\d+(?:\.\d+)?\s*(?:days?|months?|years?|hours?|%)|\b\d{4}-\d{2}-\d{2}\b|\b(?:january|february|march|april|may|june|july|august|september|october|november|december)\s+\d{1,2},?\s+\d{4}\b|[$€£]\s?\d+(?:[,.]\d{2})?)/gi;
+
+function meaningQualifiers(text) {
+  return [...new Set(String(text ?? '').toLowerCase().match(MEANING_QUALIFIER) ?? [])].sort();
+}
+
+function qualifiersChanged(before, after) {
+  const oldQualifiers = meaningQualifiers(before);
+  const newQualifiers = meaningQualifiers(after);
+  return oldQualifiers.join('|') !== newQualifiers.join('|');
+}
 
 function presentMap(analysis) {
   const map = new Map();
@@ -150,7 +162,10 @@ function diffClauses(oldAnalysis, newAnalysis) {
     let bestScore = 0;
     for (let i = 0; i < after.length; i += 1) {
       if (matchedAfter.has(i)) continue;
+      const categoryChanged = oldEntry.clause.category && after[i].clause.category
+        && oldEntry.clause.category !== after[i].clause.category;
       const score = similarity(oldEntry.tokens, after[i].tokens);
+      if (categoryChanged && score < CLAUSE_CATEGORY_CHANGE_THRESHOLD) continue;
       if (score > bestScore) { bestScore = score; bestIndex = i; }
     }
 
@@ -158,25 +173,29 @@ function diffClauses(oldAnalysis, newAnalysis) {
       matchedAfter.add(bestIndex);
       const newClause = after[bestIndex].clause;
       const oldClause = oldEntry.clause;
+      const categoryChanged = oldClause.category !== newClause.category;
+      const changedQualifiers = qualifiersChanged(oldClause.clauseText, newClause.clauseText);
+      const wordingChanged = bestScore < 0.92;
+      const severityChanged = oldClause.severity !== newClause.severity;
 
-      if (oldClause.severity !== newClause.severity) {
+      if (severityChanged || wordingChanged || categoryChanged || changedQualifiers) {
         const rising = (SEVERITY_WEIGHT[newClause.severity] ?? 1) > (SEVERITY_WEIGHT[oldClause.severity] ?? 1);
+        let significance = severityChanged
+          ? (rising ? 'significant' : 'minor')
+          : bestScore < 0.75 ? 'moderate' : 'minor';
+        if (changedQualifiers && significance === 'minor') significance = 'moderate';
+        if (categoryChanged && !wordingChanged && !changedQualifiers && !severityChanged) significance = 'minor';
+        const details = [];
+        if (severityChanged) details.push(`Severity ${rising ? 'increased' : 'decreased'} from ${oldClause.severity} to ${newClause.severity}.`);
+        if (changedQualifiers) details.push('Qualifying language changed (such as a condition, exception, modality, deadline, or amount); review both source passages.');
+        if (categoryChanged) details.push(`Classification changed from ${oldClause.category || 'unclassified'} to ${newClause.category || 'unclassified'}; this is an analysis classification change, not by itself a change in the policy's legal effect.`);
+        if (wordingChanged && !changedQualifiers && !severityChanged && !categoryChanged) details.push('This clause was reworded.');
         changes.push({
-          kind: 'clause',
-          direction: rising ? 'worsened' : 'improved',
-          significance: rising ? 'significant' : 'minor',
+          kind: categoryChanged && !wordingChanged && !changedQualifiers && !severityChanged ? 'classification' : 'clause',
+          direction: severityChanged ? (rising ? 'worsened' : 'improved') : categoryChanged ? 'reclassified' : 'modified',
+          significance,
           label: newClause.category ? categoryLabel(newClause.category) : 'Clause',
-          detail: `Severity ${rising ? 'increased' : 'decreased'} from ${oldClause.severity} to ${newClause.severity}.`,
-          before: oldClause,
-          after: newClause,
-        });
-      } else if (bestScore < 0.92) {
-        changes.push({
-          kind: 'clause',
-          direction: 'modified',
-          significance: bestScore < 0.75 ? 'moderate' : 'minor',
-          label: newClause.category ? categoryLabel(newClause.category) : 'Clause',
-          detail: 'This clause was reworded.',
+          detail: details.join(' '),
           before: oldClause,
           after: newClause,
         });
@@ -260,6 +279,25 @@ function diffRetention(oldAnalysis, newAnalysis) {
   return changes;
 }
 
+function diffDocumentMetadata(oldAnalysis, newAnalysis) {
+  const before = oldAnalysis.meta ?? {};
+  const after = newAnalysis.meta ?? {};
+  const changes = [];
+  for (const [field, label] of [['effectiveDate', 'Effective date'], ['version', 'Policy version'], ['docType', 'Document type']]) {
+    if (!before[field] || !after[field] || before[field] === after[field]) continue;
+    changes.push({
+      kind: 'document',
+      direction: 'modified',
+      significance: 'minor',
+      label,
+      detail: `${label} metadata changed from "${clampText(String(before[field]), 80)}" to "${clampText(String(after[field]), 80)}". Verify the source document; this metadata change alone does not establish a change in legal effect.`,
+      before: before[field],
+      after: after[field],
+    });
+  }
+  return changes;
+}
+
 const SIGNIFICANCE_ORDER = { significant: 0, moderate: 1, minor: 2 };
 
 /**
@@ -297,26 +335,30 @@ export function diffAnalyses(oldAnalysis, newAnalysis) {
     oldAnalysis.meta?.contentHash
     && oldAnalysis.meta.contentHash === newAnalysis.meta?.contentHash,
   );
-  if (sameFingerprint) {
+  const metadataChanges = diffDocumentMetadata(oldAnalysis, newAnalysis);
+  if (sameFingerprint && metadataChanges.length === 0) {
     return {
       changed: false,
       identical: true,
       totalChanges: 0,
       counts: { significant: 0, moderate: 0, minor: 0 },
       headline: 'No changes detected',
-      summary: 'The document content is byte-for-byte identical to the stored version.',
+      summary: 'The normalized policy text is unchanged from the stored version.',
       changes: [],
       riskDelta: 0,
       worstSignificance: null,
     };
   }
 
-  const changes = [
-    ...diffRisk(oldAnalysis, newAnalysis),
-    ...diffRetention(oldAnalysis, newAnalysis),
-    ...diffCategories(oldAnalysis, newAnalysis),
-    ...diffClauses(oldAnalysis, newAnalysis),
-  ];
+  const changes = sameFingerprint
+    ? metadataChanges
+    : [
+      ...metadataChanges,
+      ...diffRisk(oldAnalysis, newAnalysis),
+      ...diffRetention(oldAnalysis, newAnalysis),
+      ...diffCategories(oldAnalysis, newAnalysis),
+      ...diffClauses(oldAnalysis, newAnalysis),
+    ];
 
   // De-duplicate: the same category change can surface from both the category
   // pass and the clause pass.

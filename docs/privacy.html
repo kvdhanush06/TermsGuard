@@ -14,7 +14,7 @@
   <body>
     <header>
       <h1>TermsGuard privacy notice</h1>
-      <p>Authored by the TermsGuard maintainer · Updated 5 December 2026</p>
+      <p>Authored by the TermsGuard maintainer · Updated 6 December 2026</p>
       <nav>
         <a href="index.html">Home</a> · <a href="how-it-works.html">How analysis works</a> · <a href="analyzer.html">Private URL analyzer</a>
       </nav>
@@ -22,20 +22,20 @@
     <main>
       <section>
         <h2>Extension processing</h2>
-        <p>TermsGuard reads a browser tab only after you select Analyze. The built-in analyzer runs locally. Optional hosted AI providers receive extracted policy text, page title, and URL context only after you configure a provider, grant its separate consent, and start analysis. Provider API keys are stored in browser extension storage and are not encrypted by TermsGuard. Review the provider's own retention and training settings.</p>
+        <p>TermsGuard reads a browser tab only after you select Analyze. The built-in analyzer runs locally. Optional hosted AI providers receive extracted policy text, page title, document type, and any detected version or effective date only after you configure a provider, grant its separate consent, and confirm sharing for that analysis. The page URL stays in this browser for extension analysis. Provider API keys are stored in browser extension storage and are not encrypted by TermsGuard. Review the provider's own retention and training settings.</p>
         <p>The extension stores settings, analysis results, evidence excerpts, and policy history in local browser extension storage. It does not have a TermsGuard account or server-side report database. Full extracted page text is not retained in history. Query strings and fragments are removed from stored policy URLs. You can revoke provider consent, delete a site's history, export local data without API keys, or delete all TermsGuard data from Settings.</p>
         <p>Tracker observations are a temporary snapshot of browser-visible resource timing entries. They may omit activity and are not a complete tracker inventory.</p>
       </section>
       <section>
         <h2>Web analyzer processing</h2>
-        <p>The URL analyzer at <a href="analyzer.html">analyzer.html</a> is a separate, private route and does not submit a URL until you click Analyze. It sends the URL to the scan service configured in the form; the default is a local scanner at 127.0.0.1. The scanner fetches a publicly reachable page, extracts bounded text in memory, and returns a local heuristic analysis plus evidence quotes. It does not use an AI provider and does not retain the fetched page or report on its server. The service operator and any network infrastructure may observe the requested URL and connection metadata. Use only a scan service you trust; use HTTPS for remote services.</p>
+        <p>The URL analyzer at <a href="analyzer.html">analyzer.html</a> is a separate, private route and does not submit a URL until you confirm the per-scan notice and click Analyze. It sends the URL to the scan service configured in the form; the default is a local scanner at 127.0.0.1. The scanner implementation in this repository fetches a publicly reachable page, extracts bounded text in memory, and returns a local heuristic analysis plus evidence quotes without persisting the fetched page or report in its application storage. It requires a 32-byte access token before it will bind beyond loopback; the analyzer sends that token in an Authorization header and clears the field after the request. Hosting logs or network infrastructure may still record request metadata, and TermsGuard cannot verify the behavior of a different service you configure. Use only a scan service you trust; use HTTPS for remote services.</p>
         <p>Reports are kept in browser local storage only if you select the save checkbox. Saved entries are capped at 50 and expire after 90 days. Clearing history removes those entries from this browser. Quotes in a saved report are excerpts from a public policy page.</p>
       </section>
       <section>
         <h2>Data purposes and recipients</h2>
         <ul>
           <li>Policy text: analyzed locally, or sent to the hosted provider you enabled for the requested analysis.</li>
-          <li>URL and page title: used as analysis context; with the web analyzer, the URL is sent to the configured scanner.</li>
+          <li>Extension page URL: used locally for history and source linking, not sent to the hosted AI provider. Page title and document metadata accompany policy text when you confirm a hosted AI analysis. With the web analyzer, the policy URL is sent to the configured scanner.</li>
           <li>API keys and preferences: stored in the browser profile and used to configure provider requests.</li>
           <li>Diagnostics: TermsGuard does not intentionally send policy text, keys, or full query-bearing URLs to its own analytics service; no first-party analytics service is configured.</li>
         </ul>

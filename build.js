@@ -31,10 +31,30 @@ const FORBIDDEN_PATTERNS = [
   /process\.env\.[A-Z_]*API_KEY/,
   /sk-[A-Za-z0-9]{20,}/,
   /gsk_[A-Za-z0-9]{20,}/,
+  /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/,
+  /\bAKIA[0-9A-Z]{16}\b/,
+  /\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/,
+  /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/,
+  /\bAIza[0-9A-Za-z_-]{30,}\b/,
 ];
 
+const TEXT_FILE_EXTENSIONS = new Set([
+  '.css', '.html', '.js', '.json', '.mjs', '.svg', '.txt', '.xml',
+]);
+
+function getFileStats(filePath) {
+  const stats = fs.lstatSync(filePath);
+  if (stats.isSymbolicLink()) {
+    throw new Error(`Refusing to build: symbolic links are not allowed (${path.relative(ROOT, filePath)}).`);
+  }
+  if (!stats.isDirectory() && !stats.isFile()) {
+    throw new Error(`Refusing to build: unsupported file type (${path.relative(ROOT, filePath)}).`);
+  }
+  return stats;
+}
+
 function copyRecursiveSync(src, dest) {
-  const stats = fs.statSync(src);
+  const stats = getFileStats(src);
   if (stats.isFile()) {
     fs.copyFileSync(src, dest);
     return;
@@ -50,7 +70,8 @@ function listFiles(dir, base = dir) {
   const out = [];
   for (const name of fs.readdirSync(dir)) {
     const full = path.join(dir, name);
-    if (fs.statSync(full).isDirectory()) out.push(...listFiles(full, base));
+    const stats = getFileStats(full);
+    if (stats.isDirectory()) out.push(...listFiles(full, base));
     else out.push(path.relative(base, full));
   }
   return out;
@@ -84,7 +105,7 @@ function patchManifest(manifest, target) {
 /** Fails the build if a secret made it into the bundle. */
 function assertNoSecrets(distDir, target) {
   for (const relative of listFiles(distDir)) {
-    if (!/\.(js|html|json|css)$/.test(relative)) continue;
+    if (!TEXT_FILE_EXTENSIONS.has(path.extname(relative).toLowerCase())) continue;
     const contents = fs.readFileSync(path.join(distDir, relative), 'utf8');
     for (const pattern of FORBIDDEN_PATTERNS) {
       if (pattern.test(contents)) {

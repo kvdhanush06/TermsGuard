@@ -1,7 +1,7 @@
 /**
  * Policy category taxonomy.
  *
- * Defines the 6 groups and 34 leaf categories used to break a policy into
+ * Defines the 6 groups and 71 leaf categories used to break a policy into
  * structured buckets instead of an unstructured key-point list.
  *
  * This file is the single source of truth. The prompt, the normalizer, the popup,
@@ -20,6 +20,16 @@ export const CATEGORY_GROUPS = Object.freeze([
       Object.freeze({ id: 'contacts', label: 'Contacts' }),
       Object.freeze({ id: 'browsing_activity', label: 'Browsing Activity' }),
       Object.freeze({ id: 'payment_information', label: 'Payment Information' }),
+      Object.freeze({ id: 'sensitive_data', label: 'Sensitive Personal Data' }),
+      Object.freeze({ id: 'precise_location', label: 'Precise Location' }),
+      Object.freeze({ id: 'approximate_location', label: 'Approximate Location' }),
+      Object.freeze({ id: 'biometric_data', label: 'Biometric Data' }),
+      Object.freeze({ id: 'health_data', label: 'Health Information' }),
+      Object.freeze({ id: 'children_data', label: "Children's Data" }),
+      Object.freeze({ id: 'communications_content', label: 'Communications Content' }),
+      Object.freeze({ id: 'device_fingerprinting', label: 'Device Fingerprinting' }),
+      Object.freeze({ id: 'social_graph', label: 'Social Graph' }),
+      Object.freeze({ id: 'inferred_interests', label: 'Inferred Interests' }),
     ]),
   }),
   Object.freeze({
@@ -33,6 +43,10 @@ export const CATEGORY_GROUPS = Object.freeze([
       Object.freeze({ id: 'ai_training', label: 'AI Training' }),
       Object.freeze({ id: 'profiling', label: 'Profiling' }),
       Object.freeze({ id: 'service_improvement', label: 'Service Improvement' }),
+      Object.freeze({ id: 'human_review', label: 'Human Review' }),
+      Object.freeze({ id: 'automated_decisions', label: 'Automated Decisions' }),
+      Object.freeze({ id: 'cross_context_advertising', label: 'Cross-Context Advertising' }),
+      Object.freeze({ id: 'fraud_prevention', label: 'Fraud Prevention and Security' }),
     ]),
   }),
   Object.freeze({
@@ -46,6 +60,10 @@ export const CATEGORY_GROUPS = Object.freeze([
       Object.freeze({ id: 'government', label: 'Government' }),
       Object.freeze({ id: 'business_transfers', label: 'Business Transfers' }),
       Object.freeze({ id: 'partners', label: 'Business Partners' }),
+      Object.freeze({ id: 'independent_controllers', label: 'Independent Controllers' }),
+      Object.freeze({ id: 'data_brokers', label: 'Data Brokers' }),
+      Object.freeze({ id: 'international_transfers', label: 'International Transfers' }),
+      Object.freeze({ id: 'transfer_safeguards', label: 'Transfer Safeguards' }),
     ]),
   }),
   Object.freeze({
@@ -55,6 +73,12 @@ export const CATEGORY_GROUPS = Object.freeze([
     items: Object.freeze([
       Object.freeze({ id: 'retention_duration', label: 'Retention Duration' }),
       Object.freeze({ id: 'deletion_conditions', label: 'Deletion Conditions' }),
+      Object.freeze({ id: 'event_based_retention', label: 'Event-Based Retention' }),
+      Object.freeze({ id: 'account_closure_deletion', label: 'Deletion After Account Closure' }),
+      Object.freeze({ id: 'backup_retention', label: 'Backup Retention' }),
+      Object.freeze({ id: 'legal_holds', label: 'Legal Holds' }),
+      Object.freeze({ id: 'deidentification', label: 'De-Identification' }),
+      Object.freeze({ id: 'residual_copies', label: 'Residual Copies' }),
     ]),
   }),
   Object.freeze({
@@ -68,6 +92,10 @@ export const CATEGORY_GROUPS = Object.freeze([
       Object.freeze({ id: 'export', label: 'Export' }),
       Object.freeze({ id: 'opt_out', label: 'Opt-Out' }),
       Object.freeze({ id: 'consent_withdrawal', label: 'Consent Withdrawal' }),
+      Object.freeze({ id: 'objection', label: 'Right to Object' }),
+      Object.freeze({ id: 'appeals_complaints', label: 'Appeals and Complaints' }),
+      Object.freeze({ id: 'regional_rights', label: 'Region-Specific Rights' }),
+      Object.freeze({ id: 'identity_verification', label: 'Identity Verification for Requests' }),
     ]),
   }),
   Object.freeze({
@@ -83,6 +111,15 @@ export const CATEGORY_GROUPS = Object.freeze([
       Object.freeze({ id: 'content_rights', label: 'Content Rights' }),
       Object.freeze({ id: 'automatic_renewal', label: 'Automatic Renewal' }),
       Object.freeze({ id: 'unilateral_changes', label: 'Unilateral Changes' }),
+      Object.freeze({ id: 'warranty_disclaimer', label: 'Warranty Disclaimer' }),
+      Object.freeze({ id: 'indemnity', label: 'Indemnity' }),
+      Object.freeze({ id: 'governing_law', label: 'Governing Law' }),
+      Object.freeze({ id: 'venue', label: 'Dispute Venue' }),
+      Object.freeze({ id: 'cancellation', label: 'Cancellation Terms' }),
+      Object.freeze({ id: 'license_duration', label: 'Content License Duration' }),
+      Object.freeze({ id: 'sublicensing', label: 'Sublicensing' }),
+      Object.freeze({ id: 'notice_period', label: 'Notice Period' }),
+      Object.freeze({ id: 'user_remedies', label: 'User Remedies' }),
     ]),
   }),
 ]);
@@ -120,6 +157,18 @@ export const HIGH_IMPACT_CATEGORY_IDS = Object.freeze([
   'dispute_resolution',
   'automatic_renewal',
   'unilateral_changes',
+  'sensitive_data',
+  'precise_location',
+  'biometric_data',
+  'health_data',
+  'children_data',
+  'communications_content',
+  'device_fingerprinting',
+  'human_review',
+  'automated_decisions',
+  'cross_context_advertising',
+  'data_brokers',
+  'international_transfers',
 ]);
 
 /** User-right categories: losing one is always a significant change. */
@@ -130,6 +179,9 @@ export const RIGHT_CATEGORY_IDS = Object.freeze([
   'export',
   'opt_out',
   'consent_withdrawal',
+  'objection',
+  'appeals_complaints',
+  'regional_rights',
 ]);
 
 export function isCategoryId(value) {

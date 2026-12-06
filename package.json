@@ -1,13 +1,11 @@
 {
     "name": "termsguard",
     "version": "1.0.0",
-    "description": "AI-Powered Legal Document Summarizer Chrome Extension",
-    "main": "background.js",
+    "description": "Free browser extension and local scanner for policy analysis",
     "scripts": {
         "build": "node build.js"
     },
     "devDependencies": {
-        "dotenv": "^16.3.1",
         "adm-zip": "^0.6.0"
     },
     "author": "Kakarlamudi Venkata Dhanush",

@@ -21,7 +21,9 @@
  *   }
  */
 
-import { SCHEMA_VERSION, MAX_CLAUSES, clampText, normalizeWhitespace, uniq } from './util.js';
+import {
+  SCHEMA_VERSION, MAX_CLAUSES, clampText, normalizeWhitespace, uniq, sanitizeStoredUrl,
+} from './util.js';
 import { CATEGORY_IDS, isCategoryId, emptyCategories } from './taxonomy.js';
 import { contentHash, detectVersion, detectEffectiveDate, detectDocType, fingerprintAlgorithm } from './hash.js';
 import { verifyEvidenceSpan } from './evidence.js';
@@ -89,8 +91,17 @@ export function deriveScore(level) {
 export function emptyAnalysis(overrides = {}) {
   const meta = {
     url: '',
+    requestedUrl: '',
+    finalUrl: '',
+    canonicalUrl: null,
     title: '',
     host: '',
+    retrievedAt: null,
+    language: '',
+    jurisdiction: null,
+    jurisdictionConfidence: null,
+    extractionMethod: 'unknown',
+    extractionVersion: 'unknown',
     docType: 'other',
     version: null,
     effectiveDate: null,
@@ -235,6 +246,9 @@ function normalizeRetention(raw) {
  */
 export function normalizeAnalysis(raw, context = {}) {
   const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const storedMeta = context.preserveStoredEvidence && source.meta && typeof source.meta === 'object'
+    ? source.meta
+    : {};
   const base = emptyAnalysis();
 
   const url = asString(context.url ?? source.url, 2048);
@@ -244,8 +258,17 @@ export function normalizeAnalysis(raw, context = {}) {
   base.meta = {
     ...base.meta,
     url,
+    requestedUrl: sanitizeStoredUrl(context.requestedUrl ?? storedMeta.requestedUrl ?? url),
+    finalUrl: sanitizeStoredUrl(context.finalUrl ?? storedMeta.finalUrl ?? url),
+    canonicalUrl: sanitizeStoredUrl(context.canonicalUrl ?? storedMeta.canonicalUrl) || null,
     title,
     host: context.host || base.meta.host,
+    retrievedAt: normalizeUtcTimestamp(context.retrievedAt ?? storedMeta.retrievedAt),
+    language: asString(context.language ?? storedMeta.language, 35),
+    jurisdiction: asString(context.jurisdiction ?? storedMeta.jurisdiction, 80) || null,
+    jurisdictionConfidence: normalizeConfidence(context.jurisdictionConfidence ?? storedMeta.jurisdictionConfidence),
+    extractionMethod: asString(context.extractionMethod ?? storedMeta.extractionMethod, 80) || 'unknown',
+    extractionVersion: asString(context.extractionVersion ?? storedMeta.extractionVersion, 40) || 'unknown',
     docType: context.docType || source.docType || detectDocType(url, title, text),
     version: context.version ?? source.version ?? detectVersion(text),
     effectiveDate: context.effectiveDate ?? source.effectiveDate ?? detectEffectiveDate(text),
@@ -300,6 +323,18 @@ export function normalizeAnalysis(raw, context = {}) {
   }
 
   return base;
+}
+
+function normalizeUtcTimestamp(value) {
+  const timestamp = typeof value === 'number' ? value : Date.parse(value);
+  return Number.isFinite(timestamp) && timestamp > 0 && timestamp <= Date.now() + 60_000
+    ? new Date(timestamp).toISOString()
+    : null;
+}
+
+function normalizeConfidence(value) {
+  const confidence = Number(value);
+  return Number.isFinite(confidence) && confidence >= 0 && confidence <= 1 ? confidence : null;
 }
 
 /**

@@ -2,6 +2,7 @@ import dns from 'node:dns/promises';
 import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
+import { timingSafeEqual } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { analyzeLocally } from '../extension/core/local-analyzer.js';
 import { evaluateDocument } from '../extension/content/extract.js';
@@ -95,12 +96,13 @@ export function isPublicAddress(address) {
   const doc = words[0] === 0x2001 && words[1] === 0x0db8;
   // RFC 9637 reserves 3fff::/20 for documentation; it is inside 2000::/3.
   const documentation3fff = words[0] === 0x3fff && (words[1] & 0xf000) === 0;
-  const special2001 = words[0] === 0x2001 && (words[1] === 0 || words[1] === 2 || words[1] === 0x10);
+  const reservedProtocolAssignments = words[0] === 0x2001 && words[1] < 0x0200;
   const sixToFour = words[0] === 0x2002;
   const benchmark = words[0] === 0x2001 && words[1] === 0x0002;
   const mapped = words.slice(0, 5).every((word) => word === 0) && words[5] === 0xffff;
   const orchid = words[0] === 0x2001 && words[1] === 0x20;
-  return global && !doc && !documentation3fff && !special2001 && !sixToFour && !benchmark && !mapped && !orchid;
+  return global && !doc && !documentation3fff && !reservedProtocolAssignments
+    && !sixToFour && !benchmark && !mapped && !orchid;
 }
 
 export function validateTargetUrl(input) {
@@ -255,6 +257,7 @@ export function createSafeFetcher({
         finalUrl: current.href,
         redirects,
         contentType: String(headers['content-type'] || '').split(';')[0].trim().toLowerCase(),
+        charset: String(headers['content-type'] || '').match(/;\s*charset\s*=\s*["']?([^;"'\s]+)/i)?.[1] || 'utf-8',
         body: result.body,
         responseBytes: result.responseBytes ?? result.body.length,
       };
@@ -289,12 +292,26 @@ function decodeEntities(source) {
     return codePoint > 0 && codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : ' ';
   });
 }
-export function extractDocument(body, contentType, maxChars = 60_000) {
+export function extractDocument(body, contentType, maxChars = 60_000, charset = 'utf-8') {
   if (!['text/html','application/xhtml+xml','text/plain'].includes(contentType)) throw fail('UNSUPPORTED_CONTENT_TYPE');
-  let source = Buffer.isBuffer(body) ? body.toString('utf8') : String(body ?? '');
+  let source;
+  if (Buffer.isBuffer(body)) {
+    try { source = new TextDecoder(charset).decode(body); }
+    catch { source = body.toString('utf8'); }
+  } else source = String(body ?? '');
   let title = '';
+  let language = '';
+  let canonicalHref = '';
 
   if (contentType !== 'text/plain') {
+    language = parseAttributes(source.match(/<html\b[^>]*>/i)?.[0] ?? '').lang?.slice(0, 35) ?? '';
+    for (const linkTag of source.match(/<link\b[^>]*>/gi) ?? []) {
+      const attributes = parseAttributes(linkTag);
+      if (String(attributes.rel ?? '').toLowerCase().split(/\s+/).includes('canonical')) {
+        canonicalHref = String(attributes.href ?? '').slice(0, 2048);
+        break;
+      }
+    }
     const rawTitle = source.match(/<title\b[^>]*>([\s\S]*?)<\/title\s*>/i)?.[1] || '';
     title = decodeEntities(rawTitle.replace(/<[^>]*>/g, ' '))
       .replace(/\s+/g, ' ')
@@ -313,6 +330,8 @@ export function extractDocument(body, contentType, maxChars = 60_000) {
   const complete = text.length === full.length;
   return {
     title,
+    language,
+    canonicalHref,
     text,
     extraction: {
       complete,
@@ -421,12 +440,27 @@ export function inspectPageSurface(html, pageUrl) {
 export async function scanUrl(input, { fetchPage = createSafeFetcher(), now = () => new Date(), maxChars = 60_000 } = {}) {
   const requested = validateTargetUrl(String(input));
   const page = await fetchPage(requested.href);
-  const extracted = extractDocument(page.body, page.contentType, maxChars);
+  const extracted = extractDocument(page.body, page.contentType, maxChars, page.charset);
   const finalUrl = safeUrl(new URL(page.finalUrl || requested.href));
+  let canonicalUrl = null;
+  if (extracted.canonicalHref) {
+    try {
+      const canonical = new URL(extracted.canonicalHref, finalUrl);
+      if (['http:', 'https:'].includes(canonical.protocol)) canonicalUrl = safeUrl(canonical);
+    } catch {}
+  }
+  const fetchedAt = now().toISOString();
   if (!evaluateDocument(extracted.text, finalUrl, extracted.title).ok) throw fail('NOT_POLICY');
   const analysis = analyzeLocally(extracted.text, {
     url: finalUrl,
     title: extracted.title,
+    requestedUrl: safeUrl(requested),
+    finalUrl,
+    canonicalUrl,
+    retrievedAt: fetchedAt,
+    language: extracted.language,
+    extractionMethod: 'server-static-html',
+    extractionVersion: 'static-html-text-v1',
     extraction: extracted.extraction,
   });
   // Evidence remains auditable by exact offsets and source hash while quotes and
@@ -451,7 +485,7 @@ export async function scanUrl(input, { fetchPage = createSafeFetcher(), now = ()
     requestedUrl: safeUrl(requested),
     finalUrl,
     redirects: page.redirects || [],
-    fetchedAt: now().toISOString(),
+    fetchedAt,
     contentType: page.contentType,
     title: extracted.title,
     extraction: extracted.extraction,
@@ -473,6 +507,7 @@ export async function scanUrl(input, { fetchPage = createSafeFetcher(), now = ()
 
 export function createScannerServer({
   allowedOrigins = [],
+  authToken = '',
   maxBodyBytes = 16_384,
   maxConcurrent = 4,
   maxPerHost = 2,
@@ -481,6 +516,10 @@ export function createScannerServer({
   scan = (url) => scanUrl(url),
 } = {}) {
   const allowed = new Set(allowedOrigins);
+  const token = typeof authToken === 'string' ? authToken : '';
+  if (token && Buffer.byteLength(token) < 32) {
+    throw new TypeError('Scanner authentication tokens must contain at least 32 bytes.');
+  }
   let active = 0;
   const activeHosts = new Map();
   const requests = new Map();
@@ -500,7 +539,7 @@ export function createScannerServer({
       res.setHeader('access-control-allow-origin', origin);
       res.setHeader('vary', 'Origin');
       res.setHeader('access-control-allow-methods', 'POST, OPTIONS');
-      res.setHeader('access-control-allow-headers', 'content-type');
+      res.setHeader('access-control-allow-headers', 'content-type, authorization');
     }
     if (req.method === 'OPTIONS') {
       res.writeHead(204).end();
@@ -512,6 +551,21 @@ export function createScannerServer({
         error: { code: 'NOT_FOUND', message: 'Not found' },
       }));
       return;
+    }
+    if (token) {
+      const expected = Buffer.from(`Bearer ${token}`);
+      const supplied = Buffer.from(String(req.headers.authorization || ''));
+      if (expected.length !== supplied.length || !timingSafeEqual(expected, supplied)) {
+        res.writeHead(401, {
+          'content-type': 'application/json; charset=utf-8',
+          'cache-control': 'no-store',
+          'www-authenticate': 'Bearer',
+        }).end(JSON.stringify({
+          ok: false,
+          error: { code: 'UNAUTHORIZED', message: 'Scanner access token required' },
+        }));
+        return;
+      }
     }
     const ip = req.socket.remoteAddress || 'unknown';
     const now = Date.now();
@@ -607,6 +661,10 @@ export function createScannerServer({
   return {
     server,
     listen: (port = 8787, host = '127.0.0.1') => new Promise((resolve, reject) => {
+      if (!isLoopbackHost(host) && !token) {
+        reject(new Error('Refusing to expose the scanner beyond loopback without SCANNER_AUTH_TOKEN.'));
+        return;
+      }
       server.once('error', reject);
       server.listen(port, host, () => {
         server.off('error', reject);
@@ -616,14 +674,28 @@ export function createScannerServer({
   };
 }
 
+function isLoopbackHost(host) {
+  const normalized = String(host).toLowerCase().replace(/^\[|\]$/g, '').split('%')[0];
+  if (normalized === 'localhost' || normalized.endsWith('.localhost') || normalized === '::1') return true;
+  if (net.isIPv4(normalized)) return Number(normalized.split('.')[0]) === 127;
+  return false;
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const origins = String(process.env.SCANNER_ALLOWED_ORIGINS || '')
     .split(',')
     .map((origin) => origin.trim())
     .filter(Boolean);
-  const app = createScannerServer({ allowedOrigins: origins });
+  const app = createScannerServer({
+    allowedOrigins: origins,
+    authToken: process.env.SCANNER_AUTH_TOKEN || '',
+  });
   app.listen(Number(process.env.SCANNER_PORT || 8787), process.env.SCANNER_HOST || '127.0.0.1')
     .then((address) => {
       process.stdout.write(`TermsGuard scanner listening on ${address.address}:${address.port}\n`);
+    })
+    .catch((error) => {
+      process.stderr.write(`${error.message}\n`);
+      process.exitCode = 1;
     });
 }

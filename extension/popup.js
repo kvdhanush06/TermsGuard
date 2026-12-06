@@ -250,6 +250,11 @@ function renderPageHeader(analysis) {
   const bits = [docType];
   if (meta.version) bits.push(`v${clampText(meta.version, 40)}`);
   if (meta.effectiveDate) bits.push(`Effective ${clampText(meta.effectiveDate, 20)}`);
+  if (meta.retrievedAt) bits.push(`Captured ${formatDate(Date.parse(meta.retrievedAt))}`);
+  if (meta.language) bits.push(`Language ${clampText(meta.language, 35)}`);
+  if (meta.extractionMethod && meta.extractionMethod !== 'unknown') {
+    bits.push(`Source ${clampText(meta.extractionMethod, 50)}`);
+  }
   if (meta.engine === 'local') bits.push('On-device analysis');
   else if (meta.providerLabel) bits.push(clampText(meta.providerLabel, 40));
   bits.push(`Analysed ${formatDate(meta.analyzedAt)}`);
@@ -881,13 +886,32 @@ async function retryAnalysis() {
       setStatus('TermsGuard cannot reach this tab. Reload the page and try again.', 'error');
       return;
     }
+    const settingsResponse = await sendMessage({ action: 'getSettings' });
+    const settings = settingsResponse?.ok ? settingsResponse.settings : null;
+    const providerLabels = { groq: 'Groq', openai: 'OpenAI', gemini: 'Google Gemini' };
+    const now = Date.now();
+    const eligibleHostedProviders = !settings?.localOnly
+      ? (settings?.providerOrder ?? []).filter((id) => providerLabels[id]
+        && settings.apiKeys?.[id]
+        && settings.providerConsents?.[id]?.version === 1
+        && Number.isFinite(Number(settings.providerConsents[id].grantedAt))
+        && Number(settings.providerConsents[id].grantedAt) > 0
+        && Number(settings.providerConsents[id].grantedAt) <= now)
+      : [];
+    const allowHosted = eligibleHostedProviders.length > 0 && globalThis.confirm(
+      `For this analysis, send the extracted policy text, page title, document type, and any detected version or effective date to ${eligibleHostedProviders.map((id) => providerLabels[id]).join(', ')} if needed? The page URL stays in this browser. Choose Cancel to analyze on this device only.`,
+    );
+    if (eligibleHostedProviders.length && !allowHosted) {
+      setStatus('Using on-device analysis. No hosted AI provider will receive this page.');
+    }
     await chrome.scripting.executeScript({
       target: { tabId: state.tabId },
       files: ['content/injected.js'],
     });
     const [injection] = await chrome.scripting.executeScript({
       target: { tabId: state.tabId },
-      func: () => globalThis.__termsGuard?.analyze({ force: true }) ?? null,
+      func: (permitHosted) => globalThis.__termsGuard?.analyze({ force: true, allowHosted: permitHosted }) ?? null,
+      args: [allowHosted],
     });
     const result = injection?.result;
     if (result?.ok) setStatus('Analysis finished.', 'ok');

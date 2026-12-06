@@ -22,15 +22,18 @@
     <form id="scan-form">
       <label for="service-url">TermsGuard scan service</label>
       <input id="service-url" type="url" value="http://127.0.0.1:8787" autocomplete="url" required>
+      <label for="service-token">Remote scanner access token (if required)</label>
+      <input id="service-token" type="password" autocomplete="off" spellcheck="false">
       <label for="policy-url">Policy page URL</label>
       <div class="input-row"><input id="policy-url" type="url" placeholder="https://example.com/privacy" required><button type="submit">Analyze URL</button></div>
+      <label class="scan-consent"><input id="scan-consent" type="checkbox" required> For this scan, I agree to send this URL to the configured scan service so it can fetch and analyze the public policy page. Use only a service you trust.</label>
       <label class="save-choice"><input id="save-result" type="checkbox"> Save this report in this browser's local history (up to 50 reports for 90 days)</label>
     </form>
     <p id="status" role="status" aria-live="polite"></p>
     <section aria-labelledby="report-heading"><h2 id="report-heading">Report</h2><div id="report-view"><p>No report yet.</p></div></section>
-    <section aria-labelledby="compare-heading"><h2 id="compare-heading">Compare saved reports</h2><p>Choose two reports. Comparisons use verified categories and evidence; incomplete or unsupported differences remain unknown.</p><div id="compare-controls"></div><div id="compare-view"></div></section>
+    <section aria-labelledby="compare-heading"><h2 id="compare-heading">Compare saved reports</h2><p>Choose two reports. Comparisons use categories and evidence references returned by the configured scan service; incomplete or unsupported differences remain unknown.</p><div id="compare-controls"></div><div id="compare-view"></div></section>
     <section aria-labelledby="profile-heading"><h2 id="profile-heading">Website profile</h2><div id="profile-view"><p>Analyze and save a report to view its profile.</p></div></section>
-    <section aria-labelledby="history-heading"><h2 id="history-heading">Local history</h2><p>Reports are stored only in this browser, for up to 90 days and 50 reports. Clear them here at any time.</p><button id="clear-history" type="button">Clear local history</button><ul id="history-list"></ul></section>
+    <section aria-labelledby="history-heading"><h2 id="history-heading">Local history</h2><p>Reports are stored only in this browser, for up to 90 days and 50 reports. Clear them here at any time.</p><button id="clear-history" type="button">Clear local history</button><p id="history-status" role="status" aria-live="polite"></p><ul id="history-list"></ul></section>
     <p class="legal-note">TermsGuard provides informational summaries, not legal advice or a legal compliance verdict. Verify important statements against the original policy.</p>
   </main>
   <footer><a href="privacy.html">Privacy</a> · <a href="terms.html">Terms</a> · <a href="index.html">TermsGuard home</a></footer>

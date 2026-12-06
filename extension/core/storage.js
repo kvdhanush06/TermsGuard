@@ -142,13 +142,22 @@ export function sanitizeSettings(storedSettings = {}) {
   return settings;
 }
 
-/** Reads and repairs the policy history store. */
-export async function getHistoryStore() {
+/** Reads, repairs, and persists retention cleanup for the policy history store. */
+async function readHistoryStore() {
   const stored = await getStorageValues(STORAGE_KEY);
   const repaired = sanitizeStore(stored?.[STORAGE_KEY]);
   const settings = await getSettings();
   const pruned = pruneStore(repaired, undefined, settings.retentionDays);
+  if (JSON.stringify(stored?.[STORAGE_KEY]) !== JSON.stringify(pruned.store)) {
+    await setStorageValues({ [STORAGE_KEY]: pruned.store });
+  }
   return pruned.store;
+}
+
+export function getHistoryStore() {
+  const operation = historyMutationQueue.then(readHistoryStore);
+  historyMutationQueue = operation.catch(() => {});
+  return operation;
 }
 
 export async function saveHistoryStore(store) {
@@ -158,7 +167,7 @@ export async function saveHistoryStore(store) {
 /** Serialized read-modify-write prevents two simultaneous analyses from losing one history update. */
 export function updateHistoryStore(update) {
   const operation = historyMutationQueue.then(async () => {
-    const store = await getHistoryStore();
+    const store = await readHistoryStore();
     const updateResult = await update(store);
     const nextStore = updateResult && typeof updateResult === 'object' && updateResult.store
       ? updateResult.store

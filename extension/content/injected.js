@@ -174,16 +174,36 @@
     document.body?.append(banner);
   }
 
-  async function analyzeCurrentPage() {
+  async function analyzeCurrentPage(options = {}) {
     const url = window.location.href;
     const sourceText = extractText();
     const text = sourceText.replace(/\s+/g, ' ').trim();
     if (!isLegalDocument(text, url, document.title)) return { ok: false, skipped: 'no-legal-signal' };
+    const canonicalHref = document.querySelector('link[rel~="canonical"]')?.href;
+    let canonicalUrl = null;
+    if (canonicalHref) {
+      try {
+        const candidate = new URL(canonicalHref, url);
+        if (['http:', 'https:'].includes(candidate.protocol)) {
+          candidate.username = '';
+          candidate.password = '';
+          candidate.search = '';
+          candidate.hash = '';
+          canonicalUrl = candidate.href;
+        }
+      } catch {}
+    }
     const response = await sendMessage({
       action: 'analyze',
       text,
       url,
       title: String(document.title ?? '').slice(0, 500),
+      allowHosted: options.allowHosted === true,
+      source: {
+        canonicalUrl,
+        language: String(document.documentElement?.lang ?? '').slice(0, 35),
+        retrievedAt: new Date().toISOString(),
+      },
       extraction: {
         complete: sourceText.length <= MAX_TEXT_CHARS,
         analyzedChars: Math.min(text.length, MAX_TEXT_CHARS),
