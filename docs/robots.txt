@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+Disallow: /analyzer.html
+Sitemap: https://termsguard.allkvd.dev/sitemap.xml

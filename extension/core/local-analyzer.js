@@ -28,8 +28,10 @@ const CATEGORY_DETECTORS = {
   analytics: { weight: 2, phrases: ['analytics', 'usage statistics', 'measure the performance', 'site analytics', 'telemetry', 'crash reports'] },
   ai_training: { weight: 5, phrases: ['train our', 'machine learning', 'artificial intelligence', 'model training', 'training data', 'improve our models', 'large language model', 'automated decision-making'] },
   profiling: { weight: 4, phrases: ['profile', 'profiling', 'create a profile', 'infer', 'user segment', 'behavioural profile', 'behavioral profile', 'characteristics about you'] },
+  service_improvement: { weight: 2, phrases: ['improve our services', 'improve the service', 'service improvement', 'improve and develop our services'] },
   vendors: { weight: 2, phrases: ['service providers', 'third-party service providers', 'vendors', 'subprocessors', 'sub-processors', 'suppliers'] },
   advertisers: { weight: 3, phrases: ['advertisers', 'advertising partners', 'adtech', 'data broker', 'data brokers'] },
+  partners: { weight: 3, phrases: ['business partners', 'our partners', 'partners and service providers'] },
   affiliates: { weight: 2, phrases: ['affiliates', 'group companies', 'our affiliates', 'companies within our group', 'related entities'] },
   government: { weight: 4, phrases: ['law enforcement', 'government authorities', 'court order', 'subpoena', 'regulatory authorities', 'lawful request'] },
   business_transfers: { weight: 3, phrases: ['merger', 'acquisition', 'sale of assets', 'business transfer', 'change of control', 'bankruptcy'] },
@@ -40,6 +42,15 @@ const CATEGORY_DETECTORS = {
   correct: { weight: 1, phrases: ['right to correct', 'correct inaccurate', 'rectif', 'update your information', 'right to rectification'] },
   export: { weight: 1, phrases: ['export your data', 'export a copy', 'download your data', 'transfer a copy', 'portability', 'json or csv'] },
   opt_out: { weight: 1, phrases: ['opt out', 'opt-out', 'optout', 'unsubscribe', 'do not sell my personal information', 'limit the use of my sensitive'] },
+  consent_withdrawal: { weight: 1, phrases: ['withdraw your consent', 'withdraw consent at any time', 'withdraw consent'] },
+  account_termination: { weight: 3, phrases: ['suspend your account', 'terminate your account', 'close your account', 'terminate access', 'suspend access'] },
+  liability: { weight: 4, phrases: ['limitation of liability', 'limit our liability', 'limited liability', 'liability is limited', 'not be liable', 'exclude liability', 'disclaim warranties'] },
+  arbitration: { weight: 4, phrases: ['binding arbitration', 'arbitration agreement', 'resolve disputes through arbitration', 'class action waiver'] },
+  dispute_resolution: { weight: 3, phrases: ['dispute resolution', 'resolve disputes', 'disputes are subject', 'governing law', 'venue for disputes', 'class action waiver'] },
+  intellectual_property: { weight: 3, phrases: ['intellectual property rights', 'own all rights', 'ownership of the service', 'our intellectual property'] },
+  content_rights: { weight: 3, phrases: ['license to use your content', 'license to host', 'grant us a license', 'rights to your content', 'content you upload', 'user content'] },
+  automatic_renewal: { weight: 4, phrases: ['automatically renew', 'automatic renewal', 'renews automatically', 'recurring subscription', 'renewal date'] },
+  unilateral_changes: { weight: 3, phrases: ['change these terms at any time', 'modify these terms at any time', 'change the terms without notice', 'modify the agreement without notice'] },
 };
 
 const NEGATING_PREFIX = /\b(not|no|never|will not|do not|does not|without)\b[^.]{0,40}$/;
@@ -172,6 +183,17 @@ const IMPACT_TEXT = {
   profiling: 'Inferred traits can drive decisions about you that you never see.',
   advertisers: 'Third parties receive your data and may use it for their own purposes.',
   retention_duration: 'Data kept longer is exposed to more breach and subpoena risk.',
+  account_termination: 'Suspension or termination language may affect continued access to the service or your content.',
+  liability: 'Liability limits may restrict remedies if a dispute or loss occurs; legal effect depends on context and law.',
+  arbitration: 'Arbitration language may change how disputes are resolved and which procedures are available.',
+  dispute_resolution: 'Dispute terms may set the forum, process, or governing law for disagreements.',
+  intellectual_property: 'Intellectual-property terms describe ownership and permitted use of service materials.',
+  content_rights: 'A content license may let the service use material you submit; review its scope and duration.',
+  automatic_renewal: 'Automatic renewal can continue charges unless you cancel within the stated process or deadline.',
+  unilateral_changes: 'Broad change rights can alter terms over time; review notice and effective-date language.',
+  service_improvement: 'Data used to improve a service may be retained or analyzed beyond providing the feature you requested.',
+  partners: 'Business partners may receive or use data under terms that differ from the service itself.',
+  consent_withdrawal: 'The policy describes whether and how you can withdraw consent for optional data use.',
 };
 
 /** Short, human-readable headlines for the "what should I care about" list. */
@@ -199,6 +221,17 @@ const CATEGORY_TITLES = {
   correct: 'You can correct your information',
   export: 'You can export your data',
   opt_out: 'You can opt out',
+  account_termination: 'The service can suspend or end an account',
+  liability: 'The service limits liability or warranties',
+  arbitration: 'Disputes may go to arbitration',
+  dispute_resolution: 'Dispute procedures or forum are specified',
+  intellectual_property: 'The terms define ownership of intellectual property',
+  content_rights: 'The service receives rights over submitted content',
+  automatic_renewal: 'A subscription renews automatically',
+  unilateral_changes: 'The service can change terms',
+  service_improvement: 'Data is used to improve the service',
+  partners: 'Data is shared with business partners',
+  consent_withdrawal: 'You can withdraw consent',
 };
 
 function userImpactFor(categoryId) {
@@ -210,7 +243,7 @@ function scoreRisk(categories) {
   let score = 8;
   let high = 0;
   let medium = 0;
-  const rights = ['access', 'delete', 'correct', 'export', 'opt_out'];
+  const rights = ['access', 'delete', 'correct', 'export', 'opt_out', 'consent_withdrawal'];
   let rightsFound = 0;
 
   for (const [id, bucket] of Object.entries(categories)) {
@@ -275,7 +308,7 @@ export function analyzeLocally(rawText, context = {}) {
     risk: {
       level: risk.level,
       score: risk.score,
-      rationale: `Local heuristic scan found ${risk.high} high-impact and ${risk.medium} moderate data practices, and ${risk.rightsFound} of 5 user rights referenced.`,
+      rationale: `Local heuristic scan found ${risk.high} high-impact and ${risk.medium} moderate data practices, and ${risk.rightsFound} of 6 user rights referenced.`,
     },
     categories: Object.fromEntries(Object.entries(categories).map(([id, bucket]) => [id, {
       ...bucket,

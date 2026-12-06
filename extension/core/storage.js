@@ -18,12 +18,14 @@ import { hostOf, isHttpUrl, sanitizeStoredUrl } from './util.js';
 
 export const SETTINGS_KEY = 'settings';
 export const THEME_KEY = 'prefs';
+export const SETTINGS_SCHEMA_VERSION = 2;
 
 /** Legacy v1 key shape: analyses stored directly under the raw URL; removed by deleteAllData. */
 export const LEGACY_URL_PREFIX = 'http';
 
 /** Default user settings. localOnly keeps every document on the device. */
 export const DEFAULT_SETTINGS = Object.freeze({
+  schemaVersion: SETTINGS_SCHEMA_VERSION,
   providerOrder: ['groq'],
   apiKeys: {},
   models: {},
@@ -36,20 +38,52 @@ export const DEFAULT_SETTINGS = Object.freeze({
   retentionDays: 90,
 });
 
-const storageGet = (keys) => new Promise((resolve) => chrome.storage.local.get(keys, resolve));
-const storageSet = (items) => new Promise((resolve) => chrome.storage.local.set(items, resolve));
-const storageRemove = (keys) => new Promise((resolve) => chrome.storage.local.remove(keys, resolve));
+const storageGet = (keys) => new Promise((resolve, reject) => {
+  chrome.storage.local.get(keys, (result) => {
+    const lastError = chrome.runtime?.lastError;
+    if (lastError) {
+      const error = new Error(`Browser storage read failed: ${String(lastError.message ?? lastError)}`);
+      error.code = 'STORAGE_READ_FAILED';
+      reject(error);
+      return;
+    }
+    resolve(result);
+  });
+});
+const storageSet = (items) => new Promise((resolve, reject) => {
+  chrome.storage.local.set(items, () => {
+    const lastError = chrome.runtime?.lastError;
+    if (lastError) {
+      const message = String(lastError.message ?? lastError);
+      const isQuota = /quota|bytes|exceed/i.test(message);
+      const error = new Error(isQuota
+        ? 'Browser storage quota exceeded; this analysis was not saved. Remove old history or export then delete stored data.'
+        : `Browser storage write failed: ${message}`);
+      error.code = isQuota ? 'STORAGE_QUOTA_EXCEEDED' : 'STORAGE_WRITE_FAILED';
+      reject(error);
+      return;
+    }
+    resolve();
+  });
+});
+const storageRemove = (keys) => new Promise((resolve, reject) => chrome.storage.local.remove(keys, () => {
+  const lastError = chrome.runtime?.lastError;
+  if (lastError) {
+    const error = new Error(`Browser storage delete failed: ${String(lastError.message ?? lastError)}`);
+    error.code = 'STORAGE_REMOVE_FAILED';
+    reject(error);
+    return;
+  }
+  resolve();
+}));
+let historyMutationQueue = Promise.resolve();
 
 /** Reads settings, merging over defaults and discarding malformed values. */
 export async function getSettings() {
-  try {
-    const stored = await storageGet(SETTINGS_KEY);
-    const raw = stored?.[SETTINGS_KEY];
-    if (!raw || typeof raw !== 'object') return { ...DEFAULT_SETTINGS };
-    return sanitizeSettings(raw);
-  } catch {
-    return { ...DEFAULT_SETTINGS };
-  }
+  const stored = await storageGet(SETTINGS_KEY);
+  const raw = stored?.[SETTINGS_KEY];
+  if (!raw || typeof raw !== 'object') return { ...DEFAULT_SETTINGS };
+  return sanitizeSettings(raw);
 }
 
 export async function saveSettings(patch) {
@@ -59,8 +93,14 @@ export async function saveSettings(patch) {
 }
 
 /** Coerces stored settings into a valid, bounded shape. */
-export function sanitizeSettings(raw) {
+export function sanitizeSettings(raw = {}) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) raw = {};
   const out = { ...DEFAULT_SETTINGS };
+
+  const schemaVersion = Number(raw?.schemaVersion ?? 1);
+  if (!Number.isInteger(schemaVersion) || schemaVersion < 1 || schemaVersion > SETTINGS_SCHEMA_VERSION) {
+    return { ...DEFAULT_SETTINGS };
+  }
 
   if (Array.isArray(raw.providerOrder)) {
     out.providerOrder = raw.providerOrder.filter((id) => typeof id === 'string').slice(0, 8);
@@ -97,22 +137,28 @@ export function sanitizeSettings(raw) {
 
 /** Reads and repairs the policy history store. */
 export async function getHistoryStore() {
-  try {
-    const stored = await storageGet(STORAGE_KEY);
-    const repaired = sanitizeStore(stored?.[STORAGE_KEY]);
-    const settings = await getSettings();
-    const pruned = pruneStore(repaired, undefined, settings.retentionDays);
-    if (JSON.stringify(pruned.store) !== JSON.stringify(stored?.[STORAGE_KEY] ?? {})) {
-      await saveHistoryStore(pruned.store);
-    }
-    return pruned.store;
-  } catch {
-    return {};
-  }
+  const stored = await storageGet(STORAGE_KEY);
+  const repaired = sanitizeStore(stored?.[STORAGE_KEY]);
+  const settings = await getSettings();
+  const pruned = pruneStore(repaired, undefined, settings.retentionDays);
+  return pruned.store;
 }
 
 export async function saveHistoryStore(store) {
   await storageSet({ [STORAGE_KEY]: store ?? {} });
+}
+
+/** Serialized read-modify-write prevents two simultaneous analyses from losing one history update. */
+export function updateHistoryStore(mutator) {
+  const operation = historyMutationQueue.then(async () => {
+    const store = await getHistoryStore();
+    const outcome = await mutator(store);
+    const nextStore = outcome && typeof outcome === 'object' && outcome.store ? outcome.store : store;
+    await saveHistoryStore(nextStore);
+    return outcome && typeof outcome === 'object' && Object.hasOwn(outcome, 'value') ? outcome.value : outcome;
+  });
+  historyMutationQueue = operation.catch(() => {});
+  return operation;
 }
 
 function canonicalPath(url) {
@@ -150,12 +196,12 @@ export async function getAllAnalyses() {
 
 /** Deletes the stored record for a single URL. */
 export async function deleteUrl(url) {
-  const store = await getHistoryStore();
   const key = canonicalPath(url);
-  if (!store[key]) return false;
-  delete store[key];
-  await saveHistoryStore(store);
-  return true;
+  return updateHistoryStore((store) => {
+    if (!store[key]) return { value: false };
+    delete store[key];
+    return { store, value: true };
+  });
 }
 
 /** A portable local export with credentials stripped from every source URL. */
@@ -187,17 +233,21 @@ export async function exportLocalData() {
  * that held analyses under raw URLs. Used by "Delete all data" in options.
  */
 export async function deleteAllData() {
-  const all = await new Promise((resolve) => chrome.storage.local.get(null, resolve));
-  const removable = Object.keys(all ?? {}).filter(
-    (key) => key === STORAGE_KEY || key === SETTINGS_KEY || key === THEME_KEY || key.startsWith(LEGACY_URL_PREFIX),
-  );
-  if (removable.length) await storageRemove(removable);
-  return removable;
+  const operation = historyMutationQueue.then(async () => {
+    const all = await storageGet(null);
+    const removable = Object.keys(all ?? {}).filter(
+      (key) => key === STORAGE_KEY || key === SETTINGS_KEY || key === THEME_KEY || key.startsWith(LEGACY_URL_PREFIX),
+    );
+    if (removable.length) await storageRemove(removable);
+    return removable;
+  });
+  historyMutationQueue = operation.catch(() => {});
+  return operation;
 }
 
 /** Approximate size of stored data, for the privacy readout in options. */
 export async function getStorageFootprint() {
-  const all = await new Promise((resolve) => chrome.storage.local.get(null, resolve));
+  const all = await storageGet(null);
   let bytes = 0;
   for (const [key, value] of Object.entries(all ?? {})) {
     bytes += key.length + JSON.stringify(value ?? null).length;

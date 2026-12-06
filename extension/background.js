@@ -19,7 +19,7 @@ import { recordVersion, getTimeline, getLatestVersion, listTrackedUrls, pruneSto
 import { buildTrustProfile, listTrustProfiles } from './core/trust.js';
 import { describeChange } from './core/diff.js';
 import {
-  getSettings, saveSettings, getHistoryStore, saveHistoryStore,
+  getSettings, saveSettings, getHistoryStore, updateHistoryStore,
   deleteAllData, deleteUrl, getStorageFootprint, exportLocalData,
 } from './core/storage.js';
 import { contentHash, detectDocType, detectVersion, detectEffectiveDate } from './core/hash.js';
@@ -134,10 +134,14 @@ export async function analyzeDocument({ text, url, title, extraction }) {
   if (!isValidAnalysis(analysis)) throw new Error('ANALYSIS_INVALID');
 
   // Persist the analysis only. Raw text is deliberately not stored.
-  const store = await getHistoryStore();
-  const { entry, diff, unchanged, isNew } = recordVersion(store, analysis);
-  const pruned = pruneStore(store, undefined, settings.retentionDays);
-  await saveHistoryStore(pruned.store);
+  const { entry, diff, unchanged, isNew, prunedCount } = await updateHistoryStore((store) => {
+    const recorded = recordVersion(store, analysis);
+    const pruned = pruneStore(store, undefined, settings.retentionDays);
+    return {
+      store: pruned.store,
+      value: { ...recorded, prunedCount: pruned.pruned },
+    };
+  });
 
   if (!unchanged && settings.notifyOnHighRisk && analysis.risk.level === 'High') {
     notify(`risk-${analysis.meta.contentHash.slice(0, 32)}`, 'TermsGuard: high-risk terms',
@@ -153,7 +157,7 @@ export async function analyzeDocument({ text, url, title, extraction }) {
     unchanged: Boolean(unchanged),
     isNew: Boolean(isNew),
     changed: Boolean(diff?.changed),
-    pruned: pruned.pruned,
+    pruned: prunedCount,
   };
 }
 

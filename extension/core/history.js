@@ -12,6 +12,7 @@ import { diffAnalyses } from './diff.js';
 import { sanitizeStoredUrl } from './util.js';
 
 export const STORAGE_KEY = 'policyHistory';
+export const HISTORY_SCHEMA_VERSION = 2;
 export const MAX_VERSIONS_PER_URL = 25;
 export const MAX_TRACKED_URLS = 200;
 
@@ -22,8 +23,6 @@ export const MAX_TRACKED_URLS = 200;
  */
 export function historyKey(url) {
   return sanitizeStoredUrl(url);
-}
-
 function sortVersions(versions) {
   return [...versions].sort((a, b) => (b.capturedAt ?? 0) - (a.capturedAt ?? 0));
 }
@@ -72,7 +71,9 @@ export function recordVersion(store, analysis, now = Date.now()) {
     meta: { ...analysis.meta, url: sourceUrl },
   };
 
-  const record = store[key] && Array.isArray(store[key].versions) ? store[key] : { versions: [] };
+  const record = store[key] && Array.isArray(store[key].versions)
+    ? { ...store[key], schemaVersion: HISTORY_SCHEMA_VERSION }
+    : { schemaVersion: HISTORY_SCHEMA_VERSION, versions: [] };
   record.versions = sortVersions(record.versions);
   const previous = record.versions[0] ?? null;
   const hash = safeAnalysis.meta?.contentHash ?? '';
@@ -190,6 +191,8 @@ export function sanitizeStore(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
   for (const [key, record] of Object.entries(raw)) {
     if (!record || typeof record !== 'object' || !Array.isArray(record.versions)) continue;
+    const schemaVersion = record.schemaVersion == null ? 1 : Number(record.schemaVersion);
+    if (!Number.isInteger(schemaVersion) || schemaVersion < 1 || schemaVersion > HISTORY_SCHEMA_VERSION) continue;
     const safeKey = sanitizeStoredUrl(key);
     if (!safeKey) continue;
     const versions = record.versions
@@ -232,6 +235,7 @@ export function sanitizeStore(raw) {
     const existing = out[safeKey];
     out[safeKey] = {
       ...record,
+      schemaVersion: HISTORY_SCHEMA_VERSION,
       url: safeKey,
       versions: sortVersions([...(existing?.versions ?? []), ...normalizedVersions]).slice(0, MAX_VERSIONS_PER_URL),
     };

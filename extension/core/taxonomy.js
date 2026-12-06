@@ -1,10 +1,11 @@
 /**
- * Feature A — Policy category taxonomy.
+ * Policy category taxonomy.
  *
- * Defines the 5 groups / 23 leaf categories used to break a policy into
+ * Defines the 6 groups and 34 leaf categories used to break a policy into
  * structured buckets instead of an unstructured key-point list.
- * This file is the single source of truth shared by the AI prompt, the
- * normalizer, the popup, the report page and the diff engine.
+ *
+ * This file is the single source of truth. The prompt, the normalizer, the popup,
+ * the report page, and the diff engine all read from here.
  */
 
 export const CATEGORY_GROUPS = Object.freeze([
@@ -31,6 +32,7 @@ export const CATEGORY_GROUPS = Object.freeze([
       Object.freeze({ id: 'analytics', label: 'Analytics' }),
       Object.freeze({ id: 'ai_training', label: 'AI Training' }),
       Object.freeze({ id: 'profiling', label: 'Profiling' }),
+      Object.freeze({ id: 'service_improvement', label: 'Service Improvement' }),
     ]),
   }),
   Object.freeze({
@@ -43,6 +45,7 @@ export const CATEGORY_GROUPS = Object.freeze([
       Object.freeze({ id: 'affiliates', label: 'Affiliates' }),
       Object.freeze({ id: 'government', label: 'Government' }),
       Object.freeze({ id: 'business_transfers', label: 'Business Transfers' }),
+      Object.freeze({ id: 'partners', label: 'Business Partners' }),
     ]),
   }),
   Object.freeze({
@@ -64,6 +67,22 @@ export const CATEGORY_GROUPS = Object.freeze([
       Object.freeze({ id: 'correct', label: 'Correct' }),
       Object.freeze({ id: 'export', label: 'Export' }),
       Object.freeze({ id: 'opt_out', label: 'Opt-Out' }),
+      Object.freeze({ id: 'consent_withdrawal', label: 'Consent Withdrawal' }),
+    ]),
+  }),
+  Object.freeze({
+    id: 'terms_risk',
+    label: 'Terms Risk',
+    description: 'Contract terms that may affect access, rights, or remedies.',
+    items: Object.freeze([
+      Object.freeze({ id: 'account_termination', label: 'Account Termination' }),
+      Object.freeze({ id: 'liability', label: 'Liability Limits' }),
+      Object.freeze({ id: 'arbitration', label: 'Arbitration' }),
+      Object.freeze({ id: 'dispute_resolution', label: 'Dispute Resolution' }),
+      Object.freeze({ id: 'intellectual_property', label: 'Intellectual Property' }),
+      Object.freeze({ id: 'content_rights', label: 'Content Rights' }),
+      Object.freeze({ id: 'automatic_renewal', label: 'Automatic Renewal' }),
+      Object.freeze({ id: 'unilateral_changes', label: 'Unilateral Changes' }),
     ]),
   }),
 ]);
@@ -95,6 +114,12 @@ export const HIGH_IMPACT_CATEGORY_IDS = Object.freeze([
   'contacts',
   'payment_information',
   'profiling',
+  'account_termination',
+  'liability',
+  'arbitration',
+  'dispute_resolution',
+  'automatic_renewal',
+  'unilateral_changes',
 ]);
 
 /** User-right categories: losing one is always a significant change. */
@@ -104,6 +129,7 @@ export const RIGHT_CATEGORY_IDS = Object.freeze([
   'correct',
   'export',
   'opt_out',
+  'consent_withdrawal',
 ]);
 
 export function isCategoryId(value) {

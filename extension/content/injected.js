@@ -22,6 +22,14 @@
     /\brefund(?:s)? polic(?:y|ies)\b/i,
     /\bacceptable use polic(?:y|ies)\b/i,
   ];
+  const POLICY_SUBSTANCE_SIGNALS = [
+    /\b(?:we|our (?:company|service)|the service)\s+(?:collect|process|use|share|retain|disclose|delete)\b/i,
+    /\b(?:policy|notice|terms)\s+(?:explains|describes|sets out|govern|covers)\s+(?:the\s+)?(?:collection|use|processing|sharing|retention|rights|terms)\b/i,
+    /\bpersonal (?:data|information)\b/i,
+    /\b(?:govern|governs|governing)\s+(?:your\s+)?(?:use|access|relationship)\b/i,
+    /\b(?:you agree|rights and obligations|limitation of liability|arbitration|terminate your account)\b/i,
+    /\b(?:cookies?|tracking technologies)\s+(?:we|may|are|and)\b/i,
+  ];
   const URL_SIGNAL = /\/(privacy|terms|tos|legal|cookie|eula|policy|policies|agreement|agreements|licence|license|refund|sub-?processors?)(\/|$|[?#.-])/i;
   const TITLE_WINDOW_CHARS = 1200;
   const MIN_DOCUMENT_CHARS = 500;
@@ -37,13 +45,15 @@
     return String(clone.textContent ?? clone.innerText ?? '');
   }
 
-  function isLegalDocument(text, url) {
+  function isLegalDocument(text, url, title) {
     const body = String(text ?? '').trim();
     if (!/^https?:/i.test(String(url ?? ''))) return false;
     if (body.length < MIN_DOCUMENT_CHARS) return false;
-    if (URL_SIGNAL.test(url)) return true;
-    return body.length >= MIN_TEXT_SIGNAL_CHARS
-      && LEGAL_SIGNALS.some((pattern) => pattern.test(body.slice(0, TITLE_WINDOW_CHARS)));
+    const opening = body.slice(0, TITLE_WINDOW_CHARS);
+    const identifiesDocument = LEGAL_SIGNALS.some((pattern) => pattern.test(`${String(title ?? '').slice(0, 500)} ${opening}`));
+    const hasSubstance = POLICY_SUBSTANCE_SIGNALS.some((pattern) => pattern.test(opening));
+    const urlSignal = URL_SIGNAL.test(url);
+    return identifiesDocument && hasSubstance && (urlSignal || body.length >= MIN_TEXT_SIGNAL_CHARS);
   }
 
   function sendMessage(message) {
@@ -168,7 +178,7 @@
     const url = window.location.href;
     const sourceText = extractText();
     const text = sourceText.replace(/\s+/g, ' ').trim();
-    if (!isLegalDocument(text, url)) return { ok: false, skipped: 'no-legal-signal' };
+    if (!isLegalDocument(text, url, document.title)) return { ok: false, skipped: 'no-legal-signal' };
     const response = await sendMessage({
       action: 'analyze',
       text,

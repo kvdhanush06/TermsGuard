@@ -1,7 +1,7 @@
 /**
- * Concrete AI providers.
+ * Concrete providers.
  *
- * Each file implements the AIProvider contract from ./base.js. All three are
+ * Each class implements the AIProvider contract from ./base.js. Most are
  * OpenAI-compatible wire formats, which keeps the code small while still
  * allowing genuinely different vendors to be added later.
  */
@@ -99,7 +99,7 @@ export class GeminiProvider extends AIProvider {
 
 /**
  * Ollama — a local model on localhost. This is the strongest privacy option:
- * the document never leaves the machine, and no API key exists at all.
+ * the document never leaves the machine, and there is no API key at all.
  */
 export class OllamaProvider extends AIProvider {
   static get id() { return 'ollama'; }

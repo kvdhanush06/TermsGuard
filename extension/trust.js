@@ -2,7 +2,7 @@
  * TermsGuard website trust profile page.
  *
  * Rolls up every analysis TermsGuard holds for one host into the shape the
- * product specifies:
+ * product calls for:
  *
  *   Website
  *   |- Terms
@@ -13,14 +13,14 @@
  *   |- Risk areas
  *   |- Policy history
  *
- * It also hosts comparison mode, which scores two saved services against the
- * six dimensions the product cares about.
+ * It also hosts comparison mode, which scores two saved services against the six
+ * dimensions the product cares about.
  *
- * Two rules shape the rendering:
- *   1. Missing data is stated, never smoothed over. A policy that was not found
- *      and a tracker scan that never ran both say so plainly.
- *   2. A dimension with no data on one side is `unknown`, and an unknown
- *      dimension is never rendered as a win for anybody.
+ * Two things shape the rendering:
+ *   1. Missing data is stated plainly, never smoothed over. A policy that was not
+ *      found and a tracker scan that never ran both say so out loud.
+ *   2. A dimension with no data on one side is `unknown`, and an unknown dimension
+ *      is never rendered as a win for anybody.
  */
 
 import { categoryLabel } from './core/taxonomy.js';

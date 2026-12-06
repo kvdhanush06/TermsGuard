@@ -20,6 +20,8 @@
 import { CATEGORY_GROUPS, categoryLabel } from './core/taxonomy.js';
 import { DOC_TYPE_LABELS } from './core/hash.js';
 import { escapeHtml, clampText, sortBySeverity, hostOf, isHttpUrl } from './core/util.js';
+import { summarizeResourceObservations } from './core/tracker.js';
+import { readActiveTabResources } from './platform/browser.js';
 
 const THEME_KEY = 'prefs';
 const MAX_CARE_ITEMS = 8;
@@ -812,6 +814,33 @@ async function load() {
   renderReport();
 }
 
+/** Take a user-requested, current-page snapshot of browser-visible resource timing. */
+async function observePageResources() {
+  const output = el('resource-observation');
+  const button = el('observe-resources');
+  if (!output || !button) return;
+  button.disabled = true;
+  output.textContent = 'Reading the browser-visible resource snapshot…';
+  try {
+    const entries = await readActiveTabResources(state.tabId);
+    const summary = summarizeResourceObservations(entries, state.url);
+    if (!summary.scanned) {
+      output.textContent = 'Resource observation is unavailable for this page.';
+      return;
+    }
+    const lines = summary.domains.map((domain) => `${domain.host} — ${domain.requests} ${domain.requests === 1 ? 'request' : 'requests'}${domain.initiatorTypes.length ? ` (${domain.initiatorTypes.join(', ')})` : ''}`);
+    output.textContent = [
+      `Partial observation: ${summary.domains.length} cross-origin ${summary.domains.length === 1 ? 'domain' : 'domains'} visible in browser resource timing.`,
+      ...(lines.length ? lines : ['No cross-origin entries were visible in this snapshot.']),
+      'These observations do not identify trackers and may omit requests. Data is shown only here and is not saved or sent.',
+    ].join('\n');
+  } catch {
+    output.textContent = 'The browser could not expose resource timing for this page. Try a regular web page after it finishes loading.';
+  } finally {
+    button.disabled = false;
+  }
+}
+
 /** Renders a recoverable error with a detail line and a retry affordance. */
 function showError(response) {
   const detail = el('error-detail');
@@ -1009,6 +1038,7 @@ function wireEvents() {
   el('options-btn')?.addEventListener('click', openOptions);
   el('empty-options')?.addEventListener('click', openOptions);
   el('retry-analyze')?.addEventListener('click', retryAnalysis);
+  el('observe-resources')?.addEventListener('click', observePageResources);
   el('error-retry')?.addEventListener('click', load);
   el('unsupported-retry')?.addEventListener('click', load);
   el('delete-site')?.addEventListener('click', deleteSiteData);

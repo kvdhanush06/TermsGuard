@@ -140,7 +140,7 @@ export function removeAnnotations() {
 async function analyzeCurrentPage({ force = false } = {}) {
   const url = window.location.href;
   const text = extractText(document);
-  const verdict = evaluateDocument(text, url);
+  const verdict = evaluateDocument(text, url, document.title);
   if (!verdict.ok) return { ok: false, skipped: verdict.reason };
 
   const result = await sendMessage({
